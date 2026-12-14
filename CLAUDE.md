@@ -14,6 +14,8 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
 - `scripts/b.sh` is a quiet build wrapper (output in `.build-log`, prints errors/warnings and the tail).
 - `./build.sh`: universal app, bundle id `local.kosmonavt`, `LSUIElement`, signed with the **"Kosmonavt Dev"**
   certificate. `--install` copies to `/Applications` (after `pkill -x Kosmonavt`). Minimum macOS 26 (the spec's).
+- Releases are built on the Mac (no CI yet): `scripts/release.sh X.Y "notes"` (clean `main`; writes VERSION, builds,
+  tags, pushes, uploads `Kosmonavt-X.Y.zip` and `Kosmonavt.zip`). Only when the user says to release.
 - Right after `pkill`, `open /Applications/Kosmonavt.app` sometimes fails with -600: wait 2 s and open again.
 
 ## Code map

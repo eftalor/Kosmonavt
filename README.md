@@ -28,8 +28,23 @@ windows come in later versions. See `docs/superpowers/specs/` for the design.
 A window moved to a busy screen splits its largest tile; on an empty screen it fills the screen. A full-screen
 window leaves full screen first.
 
-## Install (from source)
+## Install
 
-Needs macOS 26 or later and the Command Line Tools. Run `scripts/make-cert.sh` once, then `./build.sh --install`.
-Grant Kosmonavt permission in System Settings › Privacy & Security (Accessibility; on macOS 27 "Device Control and
-Data Access"). Turn on "Displays have separate Spaces" (Desktop & Dock).
+Needs macOS 26 or later. Kosmonavt isn't notarized yet, so install it from Terminal (a browser download gets
+quarantined and macOS refuses to open it):
+
+```sh
+curl -sL https://github.com/eftalor/Kosmonavt/releases/latest/download/Kosmonavt.zip -o /tmp/Kosmonavt.zip \
+  && ditto -x -k /tmp/Kosmonavt.zip /Applications && open /Applications/Kosmonavt.app
+```
+
+Then grant Kosmonavt permission in System Settings › Privacy & Security (Accessibility; on macOS 27 "Device
+Control and Data Access"), and turn on "Displays have separate Spaces" (Desktop & Dock). Quit any other window
+manager first. ⌃⌥⇧T pauses everything.
+
+Releases: https://github.com/eftalor/Kosmonavt/releases
+
+## Build from source
+
+Needs the Command Line Tools. Run `scripts/make-cert.sh` once (a local signing identity, so the permission survives
+rebuilds), then `./build.sh --install`. `scripts/release.sh X.Y "notes"` builds on the Mac and publishes a release.
