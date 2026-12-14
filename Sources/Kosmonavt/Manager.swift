@@ -63,12 +63,16 @@ final class Manager {
             Log.info("adopted \(windows.count) windows on \(touched.count) screens")
             for key in touched { retile(key) }
         case .created(let w, let info, let bundle):
+            Log.info("created \(w.id)")
             guard windows[w.id] == nil else { return }
             let key = placeKey(info)
             let target: CGWindowID? = key.flatMap { k in
                 (trees[k]?.windows.count ?? 0) >= 4 ? nil : (focused.flatMap { keyOf[$0] == k ? $0 : nil })
             }
-            if let k = adopt(w, info, bundle, target: target) { retile(k) }
+            if let k = adopt(w, info, bundle, target: target) {
+                focused = w.id   // new windows take focus before we hear they exist
+                retile(k)
+            }
         case .destroyed(let id), .minimized(let id):
             remove(id)
         case .appTerminated(let pid):
@@ -96,9 +100,17 @@ final class Manager {
     /// Adds a window to its Space's tree; returns the key, or nil if it floats.
     @discardableResult
     private func adopt(_ w: AXWindow, _ info: WindowInfo, _ bundle: String?, target: CGWindowID?) -> SpaceKey? {
-        guard windows[w.id] == nil, manageable(w, info, bundle), let key = placeKey(info) else { return nil }
+        guard windows[w.id] == nil else { return nil }
+        guard manageable(w, info, bundle), let key = placeKey(info) else {
+            Log.info("float \(w.id) std=\(info.standard) rsz=\(info.resizable) min=\(info.minimized) full=\(info.fullScreen) size=\(info.frame.size)")
+            return nil
+        }
         let spaces = Private.spaces(ofWindow: w.id)
-        guard spaces == [key.space] else { return nil }   // other Space (Task 5) or on all Spaces: leave it
+        // A brand-new window isn't on any Space yet for a moment; it opens on the one showing.
+        guard spaces.isEmpty || spaces == [key.space] else {   // other Space (Task 5) or all Spaces: leave it
+            Log.info("skip \(w.id) spaces=\(spaces) showing=\(key.space)")
+            return nil
+        }
         guard let screen = Screens.current().first(where: { $0.uuid == key.display }) else { return nil }
         trees[key, default: LayoutTree()].insert(w.id, splitting: target, side: nil, area: screen.usable)
         windows[w.id] = w
