@@ -63,6 +63,9 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
 
 ## Testing by hand (the user's Macs are in use)
 
+- The repo is public: committed files never name the user's machines or their setup. Say "the dev Mac" or
+  "other Macs".
+
 - Never act on windows you didn't create: no `close every window`. Close test windows one by one, by identity.
 - Send a shortcut only after checking the intended app is frontmost (the user may be typing elsewhere).
 - Status menu from System Events: `menu bar item 1 of menu bar 1` of process "Kosmonavt" (there is no menu bar 2).
