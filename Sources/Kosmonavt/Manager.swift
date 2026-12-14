@@ -19,6 +19,7 @@ final class Manager {
     private var windows: [CGWindowID: AXWindow] = [:]       // managed windows
     private var keyOf: [CGWindowID: SpaceKey] = [:]
     private var fixedSize: Set<CGWindowID> = []              // refused their tile's size; not re-applied
+    private var needsApply: Set<SpaceKey> = []               // changed while hidden; applied when shown
     private var focused: CGWindowID?
     /// Floated by hand (⌃⌥F): never tiled automatically. Kept across pause.
     private var userFloated: Set<CGWindowID> = []
@@ -47,7 +48,7 @@ final class Manager {
         let shouldRun = isActive()
         guard shouldRun != running else { return }
         running = shouldRun
-        trees = [:]; windows = [:]; keyOf = [:]; fixedSize = []; focused = nil; inFlight = []; floatNoted = [:]
+        trees = [:]; windows = [:]; keyOf = [:]; fixedSize = []; needsApply = []; focused = nil; inFlight = []; floatNoted = [:]
         if running {
             Log.info("managing")
             tracker.start()
@@ -198,8 +199,12 @@ final class Manager {
     private func spaceChanged(screensChanged: Bool) {
         guard running else { return }
         let uuids = Set(Screens.current().map(\.uuid))
-        for key in trees.keys where !uuids.contains(key.display) {
-            Log.info("screen gone: dropping \(key)")
+        let spaces = Private.allSpaces()
+        for key in trees.keys where !uuids.contains(key.display) || spaces[key.display]?.contains(key.space) == false {
+            // A gone screen, or a Space that left its screen (moved by a replug, or removed): its windows
+            // are adopted again wherever they are now.
+            Log.info("screen or Space gone: dropping \(key)")
+            needsApply.remove(key)
             for id in trees[key]?.windows ?? [] { windows[id] = nil; keyOf[id] = nil; fixedSize.remove(id) }
             trees[key] = nil
         }
@@ -220,10 +225,18 @@ final class Manager {
                 changed.insert(key)
             }
         }
-        for (w, info, bundle) in Self.onScreenOrder(all) where windows[w.id] == nil {
-            if let key = adopt(w, info, bundle, target: nil) { changed.insert(key) }
+        for (w, info, bundle) in Self.onScreenOrder(all) {
+            // Filed under another Space than the showing one it's on now (moved in Mission Control while
+            // its old Space was hidden): take it out there, adopt it here.
+            if let old = keyOf[w.id], !inFlight.contains(w.id), let now = placeKey(info), now != old,
+               showing.contains(now), Private.spaces(ofWindow: w.id) == [now.space] {
+                remove(w.id, retileAfter: false)
+                changed.insert(old)
+            }
+            if windows[w.id] == nil, let key = adopt(w, info, bundle, target: nil) { changed.insert(key) }
         }
         if retileAll { changed.formUnion(showing.filter { trees[$0] != nil }) }
+        changed.formUnion(needsApply.intersection(showing))
         Log.info("spaces: showing \(showing.map(\.description).sorted()), changed \(changed.map(\.description).sorted())")
         for key in changed { retile(key) }
     }
@@ -425,9 +438,10 @@ final class Manager {
 
     /// Applies the tree's frames to its windows, each app on its own queue. Only for a Space that's showing.
     func retile(_ key: SpaceKey, treeChanged: Bool = true) {
-        guard running, let tree = trees[key],
-              Private.activeSpace(forDisplay: key.display) == key.space,
-              let screen = screen(key.display) else { return }
+        guard running, let tree = trees[key], let screen = screen(key.display) else { needsApply.remove(key); return }
+        guard Private.activeSpace(forDisplay: key.display) == key.space else { needsApply.insert(key); return }
+        needsApply.remove(key)
+        let usable = screen.usable
         if treeChanged { for id in tree.windows { fixedSize.remove(id) } }   // try every size again
         let frames = tree.frames(in: screen.usable, gap: gap)
         var byApp: [pid_t: [(AXWindow, CGRect)]] = [:]
@@ -441,7 +455,11 @@ final class Manager {
                 for (w, target) in items {
                     if let now = w.frame(), Self.close(now, target) { continue }
                     w.setFrame(target)
-                    if let after = w.frame(), !Self.close(after.size, target.size) { refused.append(w.id) }
+                    guard let after = w.frame(), !Self.close(after.size, target.size) else { continue }
+                    // It keeps its own size; shifted, if need be, so it doesn't hang off its screen.
+                    refused.append(w.id)
+                    let inside = Geometry.shiftedInside(CGRect(origin: target.origin, size: after.size), usable)
+                    if !Self.close(inside, after) { w.setFrame(inside) }
                 }
                 guard !refused.isEmpty else { return }
                 let ids = refused

@@ -6,4 +6,5 @@ func runAllChecks() {
     screenOrderChecks()
     screenDirectionChecks()
     actionChecks()
+    reviewFixChecks()
 }

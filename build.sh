@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "${0:A:h}"
 VERSION=$(<VERSION)
-ARM=(-c release --triple arm64-apple-macosx14.0 --scratch-path .build-arm64 --product Kosmonavt)
-X86=(-c release --triple x86_64-apple-macosx14.0 --scratch-path .build-x86 --product Kosmonavt)
+ARM=(-c release --triple arm64-apple-macosx26.0 --scratch-path .build-arm64 --product Kosmonavt)
+X86=(-c release --triple x86_64-apple-macosx26.0 --scratch-path .build-x86 --product Kosmonavt)
 swift build $ARM
 swift build $X86
 ARM_BIN=$(swift build $ARM --show-bin-path)/Kosmonavt
@@ -26,7 +26,7 @@ cat > $APP/Contents/Info.plist <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
-  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHumanReadableCopyright</key><string>An opinionated window manager for macOS Spaces.</string>
 </dict></plist>

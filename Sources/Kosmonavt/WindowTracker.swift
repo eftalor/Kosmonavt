@@ -37,6 +37,7 @@ final class AppWatcher: @unchecked Sendable {
     private let appElement: AXUIElement
     private var observer: AXObserver?
     private var known: [AXWindow] = []          // touched only on `queue`
+    private var stopped = false                  // touched only on `queue`
     fileprivate let send: @Sendable (TrackerEvent) -> Void
 
     init(pid: pid_t, bundleID: String?, send: @escaping @Sendable (TrackerEvent) -> Void) {
@@ -50,6 +51,7 @@ final class AppWatcher: @unchecked Sendable {
 
     /// Registers for notifications and returns the app's current windows (on `queue`).
     func start() -> [(AXWindow, WindowInfo, String?)] {
+        guard !stopped, observer == nil else { return [] }   // stopped before a delayed start ran
         var obs: AXObserver?
         guard AXObserverCreate(pid, axCallback, &obs) == .success, let obs else { return [] }
         observer = obs
@@ -65,7 +67,7 @@ final class AppWatcher: @unchecked Sendable {
 
     /// The app's focused window (on `queue`), watched from now on.
     func focusedWindow() -> AXWindow? {
-        guard let el: AXUIElement = AXWindow.attr(appElement, kAXFocusedWindowAttribute) else { return nil }
+        guard !stopped, let el: AXUIElement = AXWindow.attr(appElement, kAXFocusedWindowAttribute) else { return nil }
         guard let w = lookup(el) ?? AXWindow(app: pid, element: el) else { return nil }
         watch(w)
         return w
@@ -73,19 +75,26 @@ final class AppWatcher: @unchecked Sendable {
 
     /// The app's windows now (on `queue`); starts watching any not seen before.
     func snapshot() -> [(AXWindow, WindowInfo, String?)] {
-        AXWindow.all(ofApp: pid).compactMap { w in
+        guard !stopped else { return [] }
+        return AXWindow.all(ofApp: pid).compactMap { w in
             watch(w)
             return WindowInfo(w).map { (w, $0, bundleID) }
         }
     }
 
+    /// The observer's source is removed on main, the thread its callbacks run on, and this watcher stays
+    /// alive until then: a callback already under way can't reach a freed watcher through its refcon.
     func stop() {
         queue.async {
-            if let obs = self.observer {
-                CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
-            }
-            self.observer = nil
+            self.stopped = true
             self.known = []
+            guard let obs = self.observer else { return }
+            self.observer = nil
+            nonisolated(unsafe) let o = obs
+            DispatchQueue.main.async {
+                CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode)
+                withExtendedLifetime(self) {}
+            }
         }
     }
 
@@ -120,6 +129,13 @@ final class AppWatcher: @unchecked Sendable {
         default: break
         }
     }
+}
+
+/// True the first time it's asked, on main: whichever of "all answered" and the deadline comes first wins.
+@MainActor
+private final class Once: Sendable {
+    private var done = false
+    func first() -> Bool { defer { done = true }; return !done }
 }
 
 /// AXObserver callback: runs on the main run loop, hands the work to the app's queue.
@@ -188,17 +204,26 @@ final class WindowTracker {
             let w = makeWatcher(pid: app.processIdentifier, bundleID: app.bundleIdentifier)
             w.queue.async(group: group) { collected.add(w.start()) }
         }
-        group.notify(queue: .main) { [weak self] in
-            MainActor.assumeIsolated { self?.onEvent(.existing(collected.all)) }
+        // Same deadline idea as snapshot, longer for a cold start: a hung app's windows come later,
+        // at the next reconcile.
+        let once = Once()
+        let finish: @MainActor @Sendable () -> Void = { [weak self] in
+            if once.first() { self?.onEvent(.existing(collected.all)) }
         }
+        group.notify(queue: .main, execute: finish)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: finish)
     }
 
-    /// Every app's windows now, delivered on main. A hung app answers nothing within its 0.5 s timeouts.
+    /// Every app's windows now, delivered on main once all apps answered or after 1 s, whichever is first:
+    /// a hung app (or one with a backlog of frame changes) is left out rather than holding everyone up.
     func snapshot(_ done: @escaping @MainActor ([(AXWindow, WindowInfo, String?)]) -> Void) {
         let group = DispatchGroup()
         let collected = Collected()
         for w in watchers.values { w.queue.async(group: group) { collected.add(w.snapshot()) } }
-        group.notify(queue: .main) { MainActor.assumeIsolated { done(collected.all) } }
+        let once = Once()
+        let finish: @MainActor @Sendable () -> Void = { if once.first() { done(collected.all) } }
+        group.notify(queue: .main, execute: finish)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: finish)
     }
 
     func stop() {

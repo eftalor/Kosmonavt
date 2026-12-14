@@ -33,6 +33,17 @@ enum Private {
 
     static func activeSpace(forDisplay uuid: String) -> UInt64? { activeSpaces()[uuid] }
 
+    /// Display UUID → every Space it has now (they move with a display that's unplugged and replugged).
+    static func allSpaces() -> [String: Set<UInt64>] {
+        guard let displays = CGSCopyManagedDisplaySpaces(CGSMainConnectionID()) as? [[String: Any]] else { return [:] }
+        var out: [String: Set<UInt64>] = [:]
+        for d in displays {
+            guard let uuid = d["Display Identifier"] as? String, let spaces = d["Spaces"] as? [[String: Any]] else { continue }
+            out[uuid] = Set(spaces.compactMap { (($0["id64"] ?? $0["ManagedSpaceID"]) as? NSNumber)?.uint64Value })
+        }
+        return out
+    }
+
     /// Displays whose showing Space is a macOS full-screen Space (type 4): no tiled window can go there.
     static func fullScreenDisplays() -> Set<String> {
         guard let displays = CGSCopyManagedDisplaySpaces(CGSMainConnectionID()) as? [[String: Any]] else { return [] }

@@ -6,7 +6,7 @@ let strict: [SwiftSetting] = [.enableExperimentalFeature("StrictConcurrency")]
 
 let package = Package(
     name: "Kosmonavt",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS("26.0")],
     targets: [
         // Pure logic (layout tree, drop zones, screen order, config): no AppKit, checked by core-checks.
         .target(name: "KosmonavtCore", path: "Sources/KosmonavtCore", swiftSettings: strict),

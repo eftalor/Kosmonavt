@@ -97,12 +97,21 @@ public struct LayoutTree: Sendable, Equatable {
         if abs(newFrame.minY - old.minY) > 0.5 { move(horizontal: false, wInFirst: false, edge: newFrame.minY) }
     }
 
+    /// The smallest tile worth applying. An area that can't give every tile this much gets no frames at all
+    /// (windows stay where they are) rather than slivers, or the infinite frames of an empty area.
+    public static let minTile: CGFloat = 40
+
     public func frames(in area: CGRect, gap: CGFloat) -> [WindowKey: CGRect] {
+        let inner = area.insetBy(dx: gap, dy: gap)
+        guard !inner.isNull, inner.width >= Self.minTile, inner.height >= Self.minTile else { return [:] }
         var out: [WindowKey: CGRect] = [:]
+        var tooSmall = false
         layout(gap: gap, area: area) { node, rect, _ in
-            if case .leaf(let w) = node { out[w] = rect.integral }
+            guard case .leaf(let w) = node else { return }
+            if rect.width < Self.minTile || rect.height < Self.minTile { tooSmall = true }
+            out[w] = rect.integral
         }
-        return out
+        return tooSmall ? [:] : out
     }
 
     /// The window with the biggest tile; on a tie, the last in tree order (new windows spiral inward).
@@ -112,7 +121,8 @@ public struct LayoutTree: Sendable, Equatable {
         for w in windows {
             guard let f = all[w] else { continue }
             let size = f.width * f.height
-            if best == nil || size >= best!.1 { best = (w, size) }
+            // Within 1% counts as equal: odd sizes round one half a point bigger.
+            if best == nil || size >= best!.1 * 0.99 { best = (w, max(size, best?.1 ?? 0)) }
         }
         return best?.0
     }
