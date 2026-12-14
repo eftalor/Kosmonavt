@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var trustTimer: Timer?
     private(set) var trusted = false
+    private var manager: Manager!
 
     /// Paused by the user: nothing is moved. Other parts watch `.kosmonavtPausedChanged`.
     var paused = false {
@@ -36,6 +37,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         trusted = Permissions.isTrusted()
         Log.info("trusted=\(trusted) separateSpaces=\(Permissions.separateSpaces())")
         if !trusted { Permissions.prompt() }
+        manager = Manager { [unowned self] in self.active }
+        manager.update()
         trustTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             MainActor.assumeIsolated { self.recheckTrust() }
         }
