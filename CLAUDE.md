@@ -35,6 +35,9 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
   windows blur into a smudge there. `scripts/make-icon.swift` puts the ink on Apple's icon plate (824 px of 1024,
   continuous corners) and thickens lines at small sizes; macOS then shows it without the grey legacy tile.
 - `docs/logo.png` (480 px, with wordmark) heads the README.
+- Menu bar icon: `MenuBarIcon.swift` draws the helmet in lines (shell, visor facing left with a tiled split in it,
+  ear disc, collar, star) as an 18 pt template image; dimmed (`appearsDisabled`) while paused. Status items aren't
+  in CGWindowList on macOS 27, so check changes by rendering the image enlarged, not by capturing the menu bar.
 
 ## Signing (why it matters)
 

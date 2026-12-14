@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         didSet {
             guard paused != oldValue else { return }
             Log.info(paused ? "paused" : "resumed")
+            statusItem?.button?.appearsDisabled = paused   // dimmed helmet: nothing is being moved
             NotificationCenter.default.post(name: .kosmonavtPausedChanged, object: nil)
         }
     }
@@ -27,11 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ note: Notification) {
         Log.info("launch \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "dev")")
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let img = NSImage(systemSymbolName: "rectangle.split.2x2", accessibilityDescription: "Kosmonavt") {
-            statusItem.button?.image = img
-        } else {
-            statusItem.button?.title = "K"
-        }
+        statusItem.button?.image = MenuBarIcon.make()
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
