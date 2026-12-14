@@ -14,6 +14,7 @@ APP=Kosmonavt.app
 rm -rf $APP
 mkdir -p $APP/Contents/MacOS $APP/Contents/Resources
 lipo -create "$ARM_BIN" "$X86_BIN" -output $APP/Contents/MacOS/Kosmonavt
+cp Resources/AppIcon.icns $APP/Contents/Resources/AppIcon.icns   # from art/helmet.png via scripts/make-icon.sh
 cat > $APP/Contents/Info.plist <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -22,6 +23,7 @@ cat > $APP/Contents/Info.plist <<PLIST
   <key>CFBundleName</key><string>Kosmonavt</string>
   <key>CFBundleExecutable</key><string>Kosmonavt</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
