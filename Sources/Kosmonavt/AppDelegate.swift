@@ -49,6 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NotificationCenter.default.post(name: .kosmonavtPausedChanged, object: nil)
     }
 
+    @objc private func logWindows() { Debug.logWindows() }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         if !trusted {
@@ -64,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(item(paused ? "Resume" : "Pause", #selector(togglePause)))
         menu.addItem(.separator())
+        menu.addItem(item("Log windows", #selector(logWindows)))
         menu.addItem(item("About Kosmonavt", #selector(about)))
         menu.addItem(item("Quit Kosmonavt", #selector(quit)))
     }
