@@ -22,6 +22,7 @@ final class Manager {
     private var focused: CGWindowID?
     private var running = false
     private lazy var tracker = WindowTracker { [weak self] in self?.handle($0) }
+    private var spaceWatcher: SpaceWatcher?
     private let isActive: () -> Bool
 
     init(isActive: @escaping () -> Bool) {
@@ -42,6 +43,7 @@ final class Manager {
         if running {
             Log.info("managing")
             tracker.start()
+            if spaceWatcher == nil { spaceWatcher = SpaceWatcher { [weak self] in self?.spaceChanged() } }
         } else {
             Log.info("not managing")
             tracker.stop()
@@ -119,7 +121,44 @@ final class Manager {
         return key
     }
 
-    private func remove(_ id: CGWindowID) {
+    func currentKey(for screen: String) -> SpaceKey {
+        SpaceKey(display: screen, space: Private.activeSpace(forDisplay: screen) ?? 0)
+    }
+
+    // MARK: - Spaces
+
+    /// After a Space switch or a screen change: drop trees of screens that are gone, then reconcile the
+    /// showing Spaces with the windows actually on them. A Space where nothing changed is not touched.
+    private func spaceChanged() {
+        guard running else { return }
+        let uuids = Set(Screens.current().map(\.uuid))
+        for key in trees.keys where !uuids.contains(key.display) {
+            Log.info("screen gone: dropping \(key)")
+            for id in trees[key]?.windows ?? [] { windows[id] = nil; keyOf[id] = nil; fixedSize.remove(id) }
+            trees[key] = nil
+        }
+        tracker.snapshot { [weak self] all in self?.reconcile(with: all) }
+    }
+
+    private func reconcile(with all: [(AXWindow, WindowInfo, String?)]) {
+        guard running else { return }
+        let showing = Set(Screens.current().map { currentKey(for: $0.uuid) })
+        var changed: Set<SpaceKey> = []
+        for key in showing {
+            for id in trees[key]?.windows ?? [] where !Private.spaces(ofWindow: id).contains(key.space) {
+                remove(id, retileAfter: false)   // closed, or moved to another Space
+                changed.insert(key)
+            }
+        }
+        let sorted = all.sorted { ($0.1.frame.minX, $0.1.frame.minY) < ($1.1.frame.minX, $1.1.frame.minY) }
+        for (w, info, bundle) in sorted where windows[w.id] == nil {
+            if let key = adopt(w, info, bundle, target: nil) { changed.insert(key) }
+        }
+        Log.info("spaces: showing \(showing.map(\.description).sorted()), changed \(changed.map(\.description).sorted())")
+        for key in changed { retile(key) }
+    }
+
+    private func remove(_ id: CGWindowID, retileAfter: Bool = true) {
         guard let key = keyOf.removeValue(forKey: id) else { return }
         windows[id] = nil
         fixedSize.remove(id)
@@ -127,7 +166,7 @@ final class Manager {
         trees[key]?.remove(id)
         if trees[key]?.isEmpty == true { trees[key] = nil }
         Log.info("untile \(id) on \(key)")
-        retile(key)
+        if retileAfter { retile(key) }
     }
 
     // MARK: - Applying frames

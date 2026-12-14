@@ -61,6 +61,14 @@ final class AppWatcher: @unchecked Sendable {
         }
     }
 
+    /// The app's windows now (on `queue`); starts watching any not seen before.
+    func snapshot() -> [(AXWindow, WindowInfo, String?)] {
+        AXWindow.all(ofApp: pid).compactMap { w in
+            watch(w)
+            return WindowInfo(w).map { (w, $0, bundleID) }
+        }
+    }
+
     func stop() {
         queue.async {
             if let obs = self.observer {
@@ -155,6 +163,14 @@ final class WindowTracker {
         group.notify(queue: .main) { [weak self] in
             MainActor.assumeIsolated { self?.onEvent(.existing(collected.all)) }
         }
+    }
+
+    /// Every app's windows now, delivered on main. A hung app answers nothing within its 0.5 s timeouts.
+    func snapshot(_ done: @escaping @MainActor ([(AXWindow, WindowInfo, String?)]) -> Void) {
+        let group = DispatchGroup()
+        let collected = Collected()
+        for w in watchers.values { w.queue.async(group: group) { collected.add(w.snapshot()) } }
+        group.notify(queue: .main) { MainActor.assumeIsolated { done(collected.all) } }
     }
 
     func stop() {
