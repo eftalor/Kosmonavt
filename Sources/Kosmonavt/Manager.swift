@@ -15,22 +15,28 @@ final class Manager {
     var floatBundleIDs: Set<String> = ["local.minideck", "com.apple.systempreferences", "com.apple.ActivityMonitor"]
     static let minSize = CGSize(width: 400, height: 300)
 
-    private(set) var trees: [SpaceKey: LayoutTree] = [:]
-    private var windows: [CGWindowID: AXWindow] = [:]       // managed windows
-    private var keyOf: [CGWindowID: SpaceKey] = [:]
+    var trees: [SpaceKey: LayoutTree] = [:]
+    var windows: [CGWindowID: AXWindow] = [:]       // managed windows
+    var keyOf: [CGWindowID: SpaceKey] = [:]
     private var fixedSize: Set<CGWindowID> = []              // refused their tile's size; not re-applied
     private var needsApply: Set<SpaceKey> = []               // changed while hidden; applied when shown
     private var focused: CGWindowID?
     /// Floated by hand (⌃⌥F): never tiled automatically. Kept across pause.
-    private var userFloated: Set<CGWindowID> = []
+    var userFloated: Set<CGWindowID> = []
     /// Each window's frame from before Kosmonavt first tiled it. Kept across pause.
     private var originalFrame: [CGWindowID: CGRect] = [:]
     /// Windows being moved between screens: reconcile leaves them alone until the move has landed.
-    private var inFlight: Set<CGWindowID> = []
+    var inFlight: Set<CGWindowID> = []
     /// The last reason logged for a floating window, so each reason is logged once.
     private var floatNoted: [CGWindowID: String] = [:]
-    private var running = false
-    private lazy var tracker = WindowTracker { [weak self] in self?.handle($0) }
+    private(set) var running = false
+    /// The drag or resize in progress (DragController.swift), its 30 Hz timer, and the drop preview.
+    var drag: DragState?
+    var dragTimer: Timer?
+    let overlay = OverlayWindow()
+    /// Windows we just moved ourselves: their move events aren't the user's drags.
+    var selfMoved: [CGWindowID: Date] = [:]
+    lazy var tracker = WindowTracker { [weak self] in self?.handle($0) }
     private var spaceWatcher: SpaceWatcher?
     private let isActive: () -> Bool
 
@@ -48,6 +54,7 @@ final class Manager {
         let shouldRun = isActive()
         guard shouldRun != running else { return }
         running = shouldRun
+        endDrag()
         trees = [:]; windows = [:]; keyOf = [:]; fixedSize = []; needsApply = []; focused = nil; inFlight = []; floatNoted = [:]
         if running {
             Log.info("managing")
@@ -96,8 +103,10 @@ final class Manager {
             spaceChanged(screensChanged: false)   // reconcile adopts its windows again
         case .focused(let id):
             if windows[id] != nil { focused = id }
-        case .moved, .resized:
-            break   // drag and resize handling comes in Phase 2
+        case .moved(let id):
+            windowChanged(id, resized: false)
+        case .resized(let id):
+            windowChanged(id, resized: true)
         }
     }
 
@@ -105,7 +114,7 @@ final class Manager {
         all.sorted { ($0.1.frame.minX, $0.1.frame.minY) < ($1.1.frame.minX, $1.1.frame.minY) }
     }
 
-    private func screen(_ uuid: String) -> ScreenInfo? { Screens.current().first { $0.uuid == uuid } }
+    func screen(_ uuid: String) -> ScreenInfo? { Screens.current().first { $0.uuid == uuid } }
 
     func currentKey(for screen: String) -> SpaceKey {
         SpaceKey(display: screen, space: Private.activeSpace(forDisplay: screen) ?? 0)
@@ -170,7 +179,7 @@ final class Manager {
         return true
     }
 
-    private func remove(_ id: CGWindowID, retileAfter: Bool = true) {
+    func remove(_ id: CGWindowID, retileAfter: Bool = true) {
         guard let key = keyOf.removeValue(forKey: id) else { return }
         windows[id] = nil
         fixedSize.remove(id)
@@ -445,8 +454,9 @@ final class Manager {
         if treeChanged { for id in tree.windows { fixedSize.remove(id) } }   // try every size again
         let frames = tree.frames(in: screen.usable, gap: gap)
         var byApp: [pid_t: [(AXWindow, CGRect)]] = [:]
+        let until = Date().addingTimeInterval(1)
         for (id, f) in frames where !fixedSize.contains(id) {
-            if let w = windows[id] { byApp[w.app, default: []].append((w, f)) }
+            if let w = windows[id] { byApp[w.app, default: []].append((w, f)); selfMoved[id] = until }
         }
         for (pid, items) in byApp {
             guard let queue = tracker.appWatcher(pid)?.queue else { continue }
