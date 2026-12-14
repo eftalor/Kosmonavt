@@ -2,3 +2,6 @@
 *.app/
 dist/
 .DS_Store
+.superpowers/
+.build-log
+CLAUDE.local.md

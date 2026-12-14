@@ -1,0 +1,261 @@
+import AppKit
+import ApplicationServices
+
+/// What the tracker learned about a window, read on the app's queue (AX calls never run on main).
+struct WindowInfo: Sendable {
+    let frame: CGRect
+    let standard: Bool
+    let resizable: Bool
+    let minimized: Bool
+    let fullScreen: Bool
+
+    init?(_ w: AXWindow) {
+        guard let f = w.frame() else { return nil }
+        frame = f; standard = w.isStandard; resizable = w.isResizable
+        minimized = w.isMinimized; fullScreen = w.isFullScreen
+    }
+}
+
+enum TrackerEvent: Sendable {
+    case existing([(AXWindow, WindowInfo, String?)])   // every window at start or rescan, with bundle IDs
+    case created(AXWindow, WindowInfo, String?)
+    case destroyed(CGWindowID)
+    case moved(CGWindowID)
+    case resized(CGWindowID)
+    case focused(CGWindowID)
+    case minimized(CGWindowID)
+    case appTerminated(pid_t)
+    case appHidden(pid_t)
+    case appUnhidden(pid_t)
+}
+
+/// One per running regular app: its AXObserver and the serial queue all its AX calls run on.
+final class AppWatcher: @unchecked Sendable {
+    let pid: pid_t
+    let bundleID: String?
+    let queue: DispatchQueue
+    private let appElement: AXUIElement
+    private var observer: AXObserver?
+    private var known: [AXWindow] = []          // touched only on `queue`
+    private var stopped = false                  // touched only on `queue`
+    fileprivate let send: @Sendable (TrackerEvent) -> Void
+
+    init(pid: pid_t, bundleID: String?, send: @escaping @Sendable (TrackerEvent) -> Void) {
+        self.pid = pid
+        self.bundleID = bundleID
+        self.send = send
+        queue = DispatchQueue(label: "kosmonavt.app.\(pid)")
+        appElement = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appElement, 0.5)
+    }
+
+    /// Registers for notifications and returns the app's current windows (on `queue`).
+    func start() -> [(AXWindow, WindowInfo, String?)] {
+        guard !stopped, observer == nil else { return [] }   // stopped before a delayed start ran
+        var obs: AXObserver?
+        guard AXObserverCreate(pid, axCallback, &obs) == .success, let obs else { return [] }
+        observer = obs
+        let me = Unmanaged.passUnretained(self).toOpaque()
+        AXObserverAddNotification(obs, appElement, kAXWindowCreatedNotification as CFString, me)
+        AXObserverAddNotification(obs, appElement, kAXFocusedWindowChangedNotification as CFString, me)
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
+        return AXWindow.all(ofApp: pid).compactMap { w in
+            watch(w)
+            return WindowInfo(w).map { (w, $0, bundleID) }
+        }
+    }
+
+    /// The app's focused window (on `queue`), watched from now on.
+    func focusedWindow() -> AXWindow? {
+        guard !stopped, let el: AXUIElement = AXWindow.attr(appElement, kAXFocusedWindowAttribute) else { return nil }
+        guard let w = lookup(el) ?? AXWindow(app: pid, element: el) else { return nil }
+        watch(w)
+        return w
+    }
+
+    /// The app's windows now (on `queue`); starts watching any not seen before.
+    func snapshot() -> [(AXWindow, WindowInfo, String?)] {
+        guard !stopped else { return [] }
+        return AXWindow.all(ofApp: pid).compactMap { w in
+            watch(w)
+            return WindowInfo(w).map { (w, $0, bundleID) }
+        }
+    }
+
+    /// The observer's source is removed on main, the thread its callbacks run on, and this watcher stays
+    /// alive until then: a callback already under way can't reach a freed watcher through its refcon.
+    func stop() {
+        queue.async {
+            self.stopped = true
+            self.known = []
+            guard let obs = self.observer else { return }
+            self.observer = nil
+            nonisolated(unsafe) let o = obs
+            DispatchQueue.main.async {
+                CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode)
+                withExtendedLifetime(self) {}
+            }
+        }
+    }
+
+    private func watch(_ w: AXWindow) {
+        guard let obs = observer, !known.contains(where: { $0.id == w.id }) else { return }
+        known.append(w)
+        let me = Unmanaged.passUnretained(self).toOpaque()
+        for n in [kAXUIElementDestroyedNotification, kAXWindowMovedNotification, kAXWindowResizedNotification,
+                  kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification] {
+            AXObserverAddNotification(obs, w.element, n as CFString, me)
+        }
+    }
+
+    private func lookup(_ el: AXUIElement) -> AXWindow? { known.first { CFEqual($0.element, el) } }
+
+    /// Runs on `queue`.
+    fileprivate func handle(_ name: String, _ el: AXUIElement) {
+        switch name {
+        case kAXWindowCreatedNotification, kAXWindowDeminiaturizedNotification:
+            guard let w = lookup(el) ?? AXWindow(app: pid, element: el), let info = WindowInfo(w) else { return }
+            watch(w)
+            send(.created(w, info, bundleID))
+        case kAXFocusedWindowChangedNotification:
+            if let w = lookup(el) ?? AXWindow(app: pid, element: el) { send(.focused(w.id)) }
+        case kAXUIElementDestroyedNotification:
+            guard let w = lookup(el) else { return }
+            known.removeAll { $0.id == w.id }
+            send(.destroyed(w.id))
+        case kAXWindowMovedNotification: if let w = lookup(el) { send(.moved(w.id)) }
+        case kAXWindowResizedNotification: if let w = lookup(el) { send(.resized(w.id)) }
+        case kAXWindowMiniaturizedNotification: if let w = lookup(el) { send(.minimized(w.id)) }
+        default: break
+        }
+    }
+}
+
+/// True the first time it's asked, on main: whichever of "all answered" and the deadline comes first wins.
+@MainActor
+private final class Once: Sendable {
+    private var done = false
+    func first() -> Bool { defer { done = true }; return !done }
+}
+
+/// AXObserver callback: runs on the main run loop, hands the work to the app's queue.
+private func axCallback(_ obs: AXObserver, _ el: AXUIElement, _ name: CFString, _ refcon: UnsafeMutableRawPointer?) {
+    guard let refcon else { return }
+    let watcher = Unmanaged<AppWatcher>.fromOpaque(refcon).takeUnretainedValue()
+    let n = name as String
+    nonisolated(unsafe) let element = el
+    watcher.queue.async { watcher.handle(n, element) }
+}
+
+/// Watches running apps and reports window changes to `onEvent` on the main thread.
+@MainActor
+final class WindowTracker {
+    private var watchers: [pid_t: AppWatcher] = [:]
+    private let onEvent: (TrackerEvent) -> Void
+    private var observers: [NSObjectProtocol] = []
+
+    init(onEvent: @escaping (TrackerEvent) -> Void) { self.onEvent = onEvent }
+
+    func appWatcher(_ pid: pid_t) -> AppWatcher? { watchers[pid] }
+
+    /// Starts watching every regular app; reports all current windows once as `.existing`.
+    func start() {
+        stop()
+        let center = NSWorkspace.shared.notificationCenter
+        observers.append(center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil,
+                                            queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            let pid = app.processIdentifier, bundle = app.bundleIdentifier, regular = app.activationPolicy == .regular
+            MainActor.assumeIsolated { if regular { self?.add(pid: pid, bundleID: bundle) } }
+        })
+        observers.append(center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil,
+                                            queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            let pid = app.processIdentifier
+            MainActor.assumeIsolated {
+                self?.watchers.removeValue(forKey: pid)?.stop()
+                self?.onEvent(.appTerminated(pid))
+            }
+        })
+        // Switching apps sends no focused-window change: ask the newly active app for its focused window.
+        observers.append(center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil,
+                                            queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            let pid = app.processIdentifier
+            MainActor.assumeIsolated {
+                guard let w = self?.watchers[pid] else { return }
+                w.queue.async { if let win = w.focusedWindow() { w.send(.focused(win.id)) } }
+            }
+        })
+        for (name, hidden) in [(NSWorkspace.didHideApplicationNotification, true),
+                               (NSWorkspace.didUnhideApplicationNotification, false)] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+                let pid = app.processIdentifier
+                MainActor.assumeIsolated { self?.onEvent(hidden ? .appHidden(pid) : .appUnhidden(pid)) }
+            })
+        }
+        let apps = NSWorkspace.shared.runningApplications.filter {
+            $0.activationPolicy == .regular && $0.processIdentifier != getpid()
+        }
+        let group = DispatchGroup()
+        let collected = Collected()
+        for app in apps {
+            let w = makeWatcher(pid: app.processIdentifier, bundleID: app.bundleIdentifier)
+            w.queue.async(group: group) { collected.add(w.start()) }
+        }
+        // Same deadline idea as snapshot, longer for a cold start: a hung app's windows come later,
+        // at the next reconcile.
+        let once = Once()
+        let finish: @MainActor @Sendable () -> Void = { [weak self] in
+            if once.first() { self?.onEvent(.existing(collected.all)) }
+        }
+        group.notify(queue: .main, execute: finish)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: finish)
+    }
+
+    /// Every app's windows now, delivered on main once all apps answered or after 1 s, whichever is first:
+    /// a hung app (or one with a backlog of frame changes) is left out rather than holding everyone up.
+    func snapshot(_ done: @escaping @MainActor ([(AXWindow, WindowInfo, String?)]) -> Void) {
+        let group = DispatchGroup()
+        let collected = Collected()
+        for w in watchers.values { w.queue.async(group: group) { collected.add(w.snapshot()) } }
+        let once = Once()
+        let finish: @MainActor @Sendable () -> Void = { if once.first() { done(collected.all) } }
+        group.notify(queue: .main, execute: finish)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: finish)
+    }
+
+    func stop() {
+        for o in observers { NSWorkspace.shared.notificationCenter.removeObserver(o) }
+        observers = []
+        for w in watchers.values { w.stop() }
+        watchers = [:]
+    }
+
+    /// A newly launched app: its windows arrive as `.created` (some apps need a moment before AX answers).
+    private func add(pid: pid_t, bundleID: String?) {
+        guard watchers[pid] == nil else { return }
+        let w = makeWatcher(pid: pid, bundleID: bundleID)
+        w.queue.asyncAfter(deadline: .now() + 0.5) {
+            for (win, info, b) in w.start() { w.send(.created(win, info, b)) }
+        }
+    }
+
+    private func makeWatcher(pid: pid_t, bundleID: String?) -> AppWatcher {
+        // The tracker lives as long as the app, so a strong capture is fine.
+        let w = AppWatcher(pid: pid, bundleID: bundleID) { ev in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.onEvent(ev) } }
+        }
+        watchers[pid] = w
+        return w
+    }
+}
+
+/// Thread-safe collector for the start-up window list.
+private final class Collected: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [(AXWindow, WindowInfo, String?)] = []
+    func add(_ more: [(AXWindow, WindowInfo, String?)]) { lock.lock(); items += more; lock.unlock() }
+    var all: [(AXWindow, WindowInfo, String?)] { lock.lock(); defer { lock.unlock() }; return items }
+}

@@ -1,0 +1,482 @@
+import AppKit
+import KosmonavtCore
+
+struct SpaceKey: Hashable, Sendable, CustomStringConvertible {
+    let display: String
+    let space: UInt64
+    var description: String { "\(display.prefix(8))/\(space)" }
+}
+
+/// Keeps one layout tree per (screen, Space) and applies its frames. Everything here runs on main;
+/// AX calls go to each app's queue.
+@MainActor
+final class Manager {
+    var gap: CGFloat = 8
+    var floatBundleIDs: Set<String> = ["local.minideck", "com.apple.systempreferences", "com.apple.ActivityMonitor"]
+    static let minSize = CGSize(width: 400, height: 300)
+
+    private(set) var trees: [SpaceKey: LayoutTree] = [:]
+    private var windows: [CGWindowID: AXWindow] = [:]       // managed windows
+    private var keyOf: [CGWindowID: SpaceKey] = [:]
+    private var fixedSize: Set<CGWindowID> = []              // refused their tile's size; not re-applied
+    private var needsApply: Set<SpaceKey> = []               // changed while hidden; applied when shown
+    private var focused: CGWindowID?
+    /// Floated by hand (⌃⌥F): never tiled automatically. Kept across pause.
+    private var userFloated: Set<CGWindowID> = []
+    /// Each window's frame from before Kosmonavt first tiled it. Kept across pause.
+    private var originalFrame: [CGWindowID: CGRect] = [:]
+    /// Windows being moved between screens: reconcile leaves them alone until the move has landed.
+    private var inFlight: Set<CGWindowID> = []
+    /// The last reason logged for a floating window, so each reason is logged once.
+    private var floatNoted: [CGWindowID: String] = [:]
+    private var running = false
+    private lazy var tracker = WindowTracker { [weak self] in self?.handle($0) }
+    private var spaceWatcher: SpaceWatcher?
+    private let isActive: () -> Bool
+
+    init(isActive: @escaping () -> Bool) {
+        self.isActive = isActive
+        NotificationCenter.default.addObserver(forName: .kosmonavtPausedChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.update() }
+        }
+    }
+
+    func isManaged(_ id: CGWindowID) -> Bool { windows[id] != nil }
+
+    /// Starts or stops managing to match pause, permission and the Spaces setting.
+    func update() {
+        let shouldRun = isActive()
+        guard shouldRun != running else { return }
+        running = shouldRun
+        trees = [:]; windows = [:]; keyOf = [:]; fixedSize = []; needsApply = []; focused = nil; inFlight = []; floatNoted = [:]
+        if running {
+            Log.info("managing")
+            tracker.start()
+            if spaceWatcher == nil { spaceWatcher = SpaceWatcher { [weak self] in self?.spaceChanged(screensChanged: $0) } }
+        } else {
+            Log.info("not managing")
+            tracker.stop()
+        }
+    }
+
+    // MARK: - Events
+
+    private func handle(_ ev: TrackerEvent) {
+        guard running else { return }
+        switch ev {
+        case .existing(let all):
+            // Adopt in on-screen order: left to right, then top to bottom.
+            var touched: Set<SpaceKey> = []
+            for (w, info, bundle) in Self.onScreenOrder(all) {
+                if let key = adopt(w, info, bundle, target: nil) { touched.insert(key) }
+            }
+            Log.info("adopted \(windows.count) windows on \(touched.count) screens")
+            for key in touched { retile(key) }
+        case .created(let w, let info, let bundle):
+            Log.info("created \(w.id)")
+            guard windows[w.id] == nil else { return }
+            let key = placeKey(info)
+            let target: CGWindowID? = key.flatMap { k in
+                (trees[k]?.windows.count ?? 0) >= 4 ? nil : (focused.flatMap { keyOf[$0] == k ? $0 : nil })
+            }
+            if let k = adopt(w, info, bundle, target: target) {
+                focused = w.id   // new windows take focus before we hear they exist
+                retile(k)
+            }
+        case .destroyed(let id):
+            remove(id)
+            userFloated.remove(id); originalFrame[id] = nil; floatNoted[id] = nil
+        case .minimized(let id):
+            remove(id)
+        case .appTerminated(let pid):
+            removeAll(ofApp: pid)
+        case .appHidden(let pid):
+            removeAll(ofApp: pid)
+        case .appUnhidden:
+            spaceChanged(screensChanged: false)   // reconcile adopts its windows again
+        case .focused(let id):
+            if windows[id] != nil { focused = id }
+        case .moved, .resized:
+            break   // drag and resize handling comes in Phase 2
+        }
+    }
+
+    private static func onScreenOrder(_ all: [(AXWindow, WindowInfo, String?)]) -> [(AXWindow, WindowInfo, String?)] {
+        all.sorted { ($0.1.frame.minX, $0.1.frame.minY) < ($1.1.frame.minX, $1.1.frame.minY) }
+    }
+
+    private func screen(_ uuid: String) -> ScreenInfo? { Screens.current().first { $0.uuid == uuid } }
+
+    func currentKey(for screen: String) -> SpaceKey {
+        SpaceKey(display: screen, space: Private.activeSpace(forDisplay: screen) ?? 0)
+    }
+
+    /// The screen and showing Space a window's frame is on; nil if that screen shows a full-screen app.
+    private func placeKey(_ info: WindowInfo) -> SpaceKey? {
+        guard let screen = Screens.containing(info.frame, in: Screens.current()),
+              let active = Private.activeSpace(forDisplay: screen.uuid),
+              !Private.fullScreenDisplays().contains(screen.uuid) else { return nil }
+        return SpaceKey(display: screen.uuid, space: active)
+    }
+
+    /// Why a window floats, or nil if it can be tiled. `byHand` (⌃⌥F): the float list and the size threshold
+    /// don't apply, because the user asked.
+    private func floatReason(_ id: CGWindowID, _ info: WindowInfo, app: pid_t, bundle: String?, byHand: Bool = false) -> String? {
+        if !info.standard { return "not a standard window" }
+        if !info.resizable { return "not resizable" }
+        if info.minimized { return "minimized" }
+        if info.fullScreen { return "full screen" }
+        if NSRunningApplication(processIdentifier: app)?.isHidden == true { return "app hidden" }
+        if byHand { return nil }
+        if userFloated.contains(id) { return "floated by hand" }
+        if let bundle, floatBundleIDs.contains(bundle) { return "on the float list" }
+        // "At first sight": a window tiled before is judged by the size it had then, not by its tile.
+        let size = originalFrame[id]?.size ?? info.frame.size
+        if size.width < Self.minSize.width || size.height < Self.minSize.height { return "small" }
+        return nil
+    }
+
+    private func noteFloat(_ id: CGWindowID, _ why: String) {
+        guard floatNoted[id] != why else { return }
+        floatNoted[id] = why
+        Log.info("float \(id): \(why)")
+    }
+
+    /// Adds a window to the tree of the Space it's on; returns the key, or nil if it floats.
+    @discardableResult
+    private func adopt(_ w: AXWindow, _ info: WindowInfo, _ bundle: String?, target: CGWindowID?) -> SpaceKey? {
+        guard windows[w.id] == nil, !inFlight.contains(w.id) else { return nil }
+        if let why = floatReason(w.id, info, app: w.app, bundle: bundle) { noteFloat(w.id, why); return nil }
+        guard let key = placeKey(info) else { noteFloat(w.id, "its screen shows a full-screen app"); return nil }
+        let spaces = Private.spaces(ofWindow: w.id)
+        // A brand-new window isn't on any Space yet for a moment; it opens on the one showing.
+        guard spaces.isEmpty || spaces == [key.space] else {   // another Space, or all Spaces: leave it
+            noteFloat(w.id, "on Spaces \(spaces), showing \(key.space)")
+            return nil
+        }
+        return place(w, info, in: key, target: target) ? key : nil
+    }
+
+    /// Inserts a window into a Space's tree and records it.
+    @discardableResult
+    private func place(_ w: AXWindow, _ info: WindowInfo, in key: SpaceKey, target: CGWindowID?) -> Bool {
+        guard let screen = screen(key.display) else { return false }
+        trees[key, default: LayoutTree()].insert(w.id, splitting: target, side: nil, area: screen.usable)
+        windows[w.id] = w
+        keyOf[w.id] = key
+        if originalFrame[w.id] == nil { originalFrame[w.id] = info.frame }
+        floatNoted[w.id] = nil
+        Log.info("tile \(w.id) on \(key)")
+        return true
+    }
+
+    private func remove(_ id: CGWindowID, retileAfter: Bool = true) {
+        guard let key = keyOf.removeValue(forKey: id) else { return }
+        windows[id] = nil
+        fixedSize.remove(id)
+        if focused == id { focused = nil }
+        trees[key]?.remove(id)
+        if trees[key]?.isEmpty == true { trees[key] = nil }
+        Log.info("untile \(id) on \(key)")
+        if retileAfter { retile(key) }
+    }
+
+    /// Takes every window of an app out of the layout (quit or hidden), retiling each Space once.
+    private func removeAll(ofApp pid: pid_t) {
+        var keys: Set<SpaceKey> = []
+        for (id, w) in windows where w.app == pid {
+            if let key = keyOf[id] { keys.insert(key) }
+            remove(id, retileAfter: false)
+        }
+        for key in keys { retile(key) }
+    }
+
+    // MARK: - Spaces and screens
+
+    /// After a Space switch or a screen change: drop trees of screens that are gone, then reconcile the
+    /// showing Spaces with the windows actually on them. A Space where nothing changed is not touched,
+    /// unless the screens changed (their usable areas may have).
+    private func spaceChanged(screensChanged: Bool) {
+        guard running else { return }
+        let uuids = Set(Screens.current().map(\.uuid))
+        let spaces = Private.allSpaces()
+        for key in trees.keys where !uuids.contains(key.display) || spaces[key.display]?.contains(key.space) == false {
+            // A gone screen, or a Space that left its screen (moved by a replug, or removed): its windows
+            // are adopted again wherever they are now.
+            Log.info("screen or Space gone: dropping \(key)")
+            needsApply.remove(key)
+            for id in trees[key]?.windows ?? [] { windows[id] = nil; keyOf[id] = nil; fixedSize.remove(id) }
+            trees[key] = nil
+        }
+        tracker.snapshot { [weak self] all in self?.reconcile(with: all, retileAll: screensChanged) }
+    }
+
+    private func reconcile(with all: [(AXWindow, WindowInfo, String?)], retileAll: Bool) {
+        guard running else { return }
+        let showing = Set(Screens.current().map { currentKey(for: $0.uuid) })
+        var changed: Set<SpaceKey> = []
+        for key in showing {
+            for id in trees[key]?.windows ?? [] where !inFlight.contains(id) {
+                // Gone (closed without our hearing), or moved to another Space. An empty Space list alone
+                // isn't enough: a window being created or leaving full screen has none for a moment.
+                let spaces = Private.spaces(ofWindow: id)
+                guard !Private.windowExists(id) || (!spaces.isEmpty && !spaces.contains(key.space)) else { continue }
+                remove(id, retileAfter: false)
+                changed.insert(key)
+            }
+        }
+        for (w, info, bundle) in Self.onScreenOrder(all) {
+            // Filed under another Space than the showing one it's on now (moved in Mission Control while
+            // its old Space was hidden): take it out there, adopt it here.
+            if let old = keyOf[w.id], !inFlight.contains(w.id), let now = placeKey(info), now != old,
+               showing.contains(now), Private.spaces(ofWindow: w.id) == [now.space] {
+                remove(w.id, retileAfter: false)
+                changed.insert(old)
+            }
+            if windows[w.id] == nil, let key = adopt(w, info, bundle, target: nil) { changed.insert(key) }
+        }
+        if retileAll { changed.formUnion(showing.filter { trees[$0] != nil }) }
+        changed.formUnion(needsApply.intersection(showing))
+        Log.info("spaces: showing \(showing.map(\.description).sorted()), changed \(changed.map(\.description).sorted())")
+        for key in changed { retile(key) }
+    }
+
+    // MARK: - Keyboard actions
+
+    /// Runs a keyboard action. `pauseAll` is handled by the app delegate before it gets here.
+    func perform(_ action: Action) {
+        guard running else { Log.info("\(action.rawValue): not managing"); return }
+        switch action {
+        case .pauseAll:
+            break
+        case .toggleScreenMode, .toggleBorder:
+            Log.info("\(action.rawValue): comes in a later phase")
+        case .moveLeft:
+            moveFocused(action) { from, screens in Self.screen(toward: .left, of: from, in: screens) }
+        case .moveRight:
+            moveFocused(action) { from, screens in Self.screen(toward: .right, of: from, in: screens) }
+        case .moveToScreen1:
+            moveFocused(action) { from, screens in Self.screen(number: 1, from: from, in: screens) }
+        case .moveToScreen2:
+            moveFocused(action) { from, screens in Self.screen(number: 2, from: from, in: screens) }
+        case .moveToScreen3:
+            moveFocused(action) { from, screens in Self.screen(number: 3, from: from, in: screens) }
+        case .swapUp:
+            swapFocused(toward: .top)
+        case .swapDown:
+            swapFocused(toward: .bottom)
+        case .toggleFloat:
+            toggleFloatFocused()
+        case .evenSplits:
+            evenSplits()
+        }
+    }
+
+    /// The nearest screen that way. One showing a full-screen app can't take a tiled window: skip past it.
+    private static func screen(toward side: Side, of from: ScreenInfo, in screens: [ScreenInfo]) -> ScreenInfo? {
+        let full = Private.fullScreenDisplays()
+        let ids = ScreenOrder.inDirection(from: from.uuid, toward: side, in: screens.map { (id: $0.uuid, frame: $0.frame) })
+        guard let id = ids.first(where: { !full.contains($0) }) else { return nil }
+        return screens.first { $0.uuid == id }
+    }
+
+    /// Screen `n`, numbered left to right; nil if it's this one, missing, or showing a full-screen app.
+    private static func screen(number n: Int, from: ScreenInfo, in screens: [ScreenInfo]) -> ScreenInfo? {
+        let order = ScreenOrder.leftToRight(screens.map { (id: $0.uuid, frame: $0.frame) })
+        guard n >= 1, n <= order.count else { return nil }
+        let id = order[n - 1]
+        guard id != from.uuid, !Private.fullScreenDisplays().contains(id) else { return nil }
+        return screens.first { $0.uuid == id }
+    }
+
+    /// The frontmost app's focused window, read on that app's queue; the body runs on main.
+    private func withFocused(_ body: @escaping @MainActor @Sendable (AXWindow?, WindowInfo?) -> Void) {
+        guard let app = NSWorkspace.shared.frontmostApplication, let watcher = tracker.appWatcher(app.processIdentifier) else {
+            body(nil, nil)
+            return
+        }
+        watcher.queue.async {
+            let w = watcher.focusedWindow()
+            let info = w.flatMap { WindowInfo($0) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { body(w, info) } }
+        }
+    }
+
+    private func moveFocused(_ action: Action,
+                             to choose: @escaping @MainActor @Sendable (ScreenInfo, [ScreenInfo]) -> ScreenInfo?) {
+        withFocused { w, info in
+            guard self.running, let w, let info else { Log.info("\(action.rawValue): no focused window"); return }
+            let screens = Screens.current()
+            guard let from = Screens.containing(info.frame, in: screens) else { return }
+            guard let to = choose(from, screens) else {
+                Log.info("\(action.rawValue) \(w.id): no screen there that can take it")
+                return
+            }
+            guard info.fullScreen else { self.finishMove(w, info, to: to.uuid, action: action); return }
+            // Leave macOS full screen first, and wait until the window is back on a desktop Space.
+            guard let watcher = self.tracker.appWatcher(w.app) else { return }
+            self.inFlight.insert(w.id)
+            Log.info("\(action.rawValue) \(w.id): leaving full screen")
+            watcher.queue.async {
+                w.setFullScreen(false)
+                var waited = 0
+                while w.isFullScreen && waited < 30 { usleep(100_000); waited += 1 }
+                usleep(800_000)   // the exit animation
+                let after = WindowInfo(w)
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { self.finishMove(w, after, to: to.uuid, action: action) }
+                }
+            }
+        }
+    }
+
+    private func finishMove(_ w: AXWindow, _ info: WindowInfo?, to uuid: String, action: Action) {
+        guard running, let info, let screen = screen(uuid), let watcher = tracker.appWatcher(w.app) else {
+            inFlight.remove(w.id)
+            return
+        }
+        let wasTiled = windows[w.id] != nil
+        remove(w.id)   // its old tree closes the gap
+        inFlight.insert(w.id)
+        let key = currentKey(for: uuid)
+        if !Private.fullScreenDisplays().contains(uuid),
+           wasTiled || floatReason(w.id, info, app: w.app, bundle: watcher.bundleID) == nil {
+            place(w, info, in: key, target: nil)   // splits the largest tile, or fills an empty screen
+            retile(key)
+            Log.info("\(action.rawValue) \(w.id) → \(key)")
+        } else {
+            // A floating window keeps its size, centred on the new screen.
+            let size = CGSize(width: min(info.frame.width, screen.usable.width),
+                              height: min(info.frame.height, screen.usable.height))
+            let frame = CGRect(x: screen.usable.midX - size.width / 2, y: screen.usable.midY - size.height / 2,
+                               width: size.width, height: size.height).integral
+            watcher.queue.async { w.setFrame(frame) }
+            Log.info("\(action.rawValue) \(w.id) → \(uuid.prefix(8)) (floating)")
+        }
+        // Same serial queue, so this runs after the frames land: focus it, then let reconcile see it again.
+        watcher.queue.async {
+            w.focus()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                MainActor.assumeIsolated { _ = self.inFlight.remove(w.id) }
+            }
+        }
+    }
+
+    private func swapFocused(toward side: Side) {
+        withFocused { w, _ in
+            guard self.running, let w, let key = self.keyOf[w.id], var tree = self.trees[key],
+                  let screen = self.screen(key.display),
+                  let other = tree.neighbor(of: w.id, toward: side, area: screen.usable) else {
+                Log.info("swap: nothing \(side == .top ? "above" : "below")")
+                return
+            }
+            tree.swap(w.id, other)
+            self.trees[key] = tree
+            Log.info("swap \(w.id) ↔ \(other) on \(key)")
+            self.retile(key)
+        }
+    }
+
+    private func toggleFloatFocused() {
+        withFocused { w, info in
+            guard self.running, let w, let info else { Log.info("float: no focused window"); return }
+            if let key = self.keyOf[w.id] {
+                // Tiled → floating: back to its own size from before it was tiled, centred on its screen.
+                self.userFloated.insert(w.id)
+                self.remove(w.id)
+                guard let screen = self.screen(key.display), let watcher = self.tracker.appWatcher(w.app) else { return }
+                let own = self.originalFrame[w.id]?.size ?? info.frame.size
+                let size = CGSize(width: min(own.width, screen.usable.width - 2 * self.gap),
+                                  height: min(own.height, screen.usable.height - 2 * self.gap))
+                let frame = CGRect(x: screen.usable.midX - size.width / 2, y: screen.usable.midY - size.height / 2,
+                                   width: size.width, height: size.height).integral
+                watcher.queue.async { w.setFrame(frame) }
+                self.noteFloat(w.id, "floated by hand")
+            } else {
+                // Floating → tiled, even when small or on the float list: the user asked.
+                let bundle = self.tracker.appWatcher(w.app)?.bundleID
+                if let why = self.floatReason(w.id, info, app: w.app, bundle: bundle, byHand: true) {
+                    Log.info("tile \(w.id) by hand: can't, \(why)")
+                    return
+                }
+                guard let key = self.placeKey(info) else { return }
+                self.userFloated.remove(w.id)
+                self.place(w, info, in: key, target: nil)
+                self.retile(key)
+            }
+        }
+    }
+
+    /// "This screen": the focused window's, else the one under the pointer.
+    private func evenSplits() {
+        withFocused { w, info in
+            guard self.running else { return }
+            var key: SpaceKey?
+            if let w, let k = self.keyOf[w.id] {
+                key = k
+            } else if let info, let s = Screens.containing(info.frame, in: Screens.current()) {
+                key = self.currentKey(for: s.uuid)
+            } else if let s = Self.pointerScreen() {
+                key = self.currentKey(for: s.uuid)
+            }
+            guard let key, var tree = self.trees[key] else { Log.info("even splits: nothing tiled here"); return }
+            tree.resetRatios()
+            self.trees[key] = tree
+            Log.info("even splits on \(key)")
+            self.retile(key)
+        }
+    }
+
+    private static func pointerScreen() -> ScreenInfo? {
+        guard let primaryHeight = NSScreen.screens.first?.frame.height else { return nil }
+        let p = NSEvent.mouseLocation
+        let ax = CGPoint(x: p.x, y: primaryHeight - p.y)
+        return Screens.current().first { $0.frame.contains(ax) }
+    }
+
+    // MARK: - Applying frames
+
+    /// Applies the tree's frames to its windows, each app on its own queue. Only for a Space that's showing.
+    func retile(_ key: SpaceKey, treeChanged: Bool = true) {
+        guard running, let tree = trees[key], let screen = screen(key.display) else { needsApply.remove(key); return }
+        guard Private.activeSpace(forDisplay: key.display) == key.space else { needsApply.insert(key); return }
+        needsApply.remove(key)
+        let usable = screen.usable
+        if treeChanged { for id in tree.windows { fixedSize.remove(id) } }   // try every size again
+        let frames = tree.frames(in: screen.usable, gap: gap)
+        var byApp: [pid_t: [(AXWindow, CGRect)]] = [:]
+        for (id, f) in frames where !fixedSize.contains(id) {
+            if let w = windows[id] { byApp[w.app, default: []].append((w, f)) }
+        }
+        for (pid, items) in byApp {
+            guard let queue = tracker.appWatcher(pid)?.queue else { continue }
+            queue.async {
+                var refused: [CGWindowID] = []
+                for (w, target) in items {
+                    if let now = w.frame(), Self.close(now, target) { continue }
+                    w.setFrame(target)
+                    guard let after = w.frame(), !Self.close(after.size, target.size) else { continue }
+                    // It keeps its own size; shifted, if need be, so it doesn't hang off its screen.
+                    refused.append(w.id)
+                    let inside = Geometry.shiftedInside(CGRect(origin: target.origin, size: after.size), usable)
+                    if !Self.close(inside, after) { w.setFrame(inside) }
+                }
+                guard !refused.isEmpty else { return }
+                let ids = refused
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        for id in ids { self.fixedSize.insert(id); Log.info("fixed size \(id)") }
+                    }
+                }
+            }
+        }
+    }
+
+    nonisolated private static func close(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) <= 1 && abs(a.minY - b.minY) <= 1 && close(a.size, b.size)
+    }
+
+    nonisolated private static func close(_ a: CGSize, _ b: CGSize) -> Bool {
+        abs(a.width - b.width) <= 1 && abs(a.height - b.height) <= 1
+    }
+}

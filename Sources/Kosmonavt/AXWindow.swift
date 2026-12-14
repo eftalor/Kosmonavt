@@ -1,0 +1,68 @@
+import AppKit
+import ApplicationServices
+
+/// One window, through Accessibility. Every call has a 0.5 s timeout; never call on the main thread.
+struct AXWindow: @unchecked Sendable {
+    let app: pid_t
+    let id: CGWindowID
+    let element: AXUIElement
+
+    init?(app: pid_t, element: AXUIElement) {
+        AXUIElementSetMessagingTimeout(element, 0.5)
+        guard let id = Private.windowID(of: element) else { return nil }
+        self.app = app; self.id = id; self.element = element
+    }
+
+    /// The app's windows, standard or not.
+    static func all(ofApp pid: pid_t) -> [AXWindow] {
+        let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appEl, 0.5)
+        guard let els: [AXUIElement] = attr(appEl, kAXWindowsAttribute) else { return [] }
+        return els.compactMap { AXWindow(app: pid, element: $0) }
+    }
+
+    func frame() -> CGRect? {
+        guard let p: AXValue = Self.attr(element, kAXPositionAttribute),
+              let s: AXValue = Self.attr(element, kAXSizeAttribute) else { return nil }
+        var pt = CGPoint.zero, sz = CGSize.zero
+        guard AXValueGetValue(p, .cgPoint, &pt), AXValueGetValue(s, .cgSize, &sz) else { return nil }
+        return CGRect(origin: pt, size: sz)
+    }
+
+    /// Position, size, then position again: a window moving to a smaller screen may first refuse the size.
+    func setFrame(_ r: CGRect) {
+        var pt = r.origin, sz = r.size
+        guard let p = AXValueCreate(.cgPoint, &pt), let s = AXValueCreate(.cgSize, &sz) else { return }
+        AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, p)
+        AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, s)
+        AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, p)
+    }
+
+    var isStandard: Bool {
+        (Self.attr(element, kAXSubroleAttribute) as String?) == (kAXStandardWindowSubrole as String)
+    }
+
+    var isResizable: Bool {
+        var settable: DarwinBoolean = false
+        return AXUIElementIsAttributeSettable(element, kAXSizeAttribute as CFString, &settable) == .success && settable.boolValue
+    }
+
+    var isMinimized: Bool { (Self.attr(element, kAXMinimizedAttribute) as Bool?) ?? false }
+    var isFullScreen: Bool { (Self.attr(element, "AXFullScreen") as Bool?) ?? false }
+
+    func setFullScreen(_ on: Bool) {
+        AXUIElementSetAttributeValue(element, "AXFullScreen" as CFString, on as CFBoolean)
+    }
+
+    func focus() {
+        AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
+        AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+        DispatchQueue.main.async { NSRunningApplication(processIdentifier: app)?.activate() }
+    }
+
+    static func attr<T>(_ el: AXUIElement, _ name: String) -> T? {
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success else { return nil }
+        return v as? T
+    }
+}

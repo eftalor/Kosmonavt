@@ -1,0 +1,70 @@
+# Kosmonavt: notes for working on it
+
+Design: `docs/superpowers/specs/2026-12-14-kosmonavt-design.md`. Plan: `docs/superpowers/plans/2026-12-14-kosmonavt.md`.
+Background, requirements, and the hiccups that motivated it: `NOTES.md`. User-facing docs: `README.md`.
+Progress and every decision made while building (gitignored): `.superpowers/sdd/2026-12-14-kosmonavt/progress.md`.
+
+## Build and test
+
+- Swift Package Manager with the **Command Line Tools only** (no Xcode). Swift 5 mode plus StrictConcurrency;
+  keep **zero warnings**. No SwiftUI macros (`@State`, `@Observable`): the macro plugin is missing.
+- **XCTest and Swift Testing don't build** with only the Command Line Tools. Tests are the executable
+  `core-checks` (plain `check`/`checkEqual`): `swift run core-checks` prints `N checks, M failures`, exits 1 on failure.
+  Pure logic lives in `KosmonavtCore` so it can be checked there; the app target holds AX/AppKit code.
+- `scripts/b.sh` is a quiet build wrapper (output in `.build-log`, prints errors/warnings and the tail).
+- `./build.sh`: universal app, bundle id `local.kosmonavt`, `LSUIElement`, signed with the **"Kosmonavt Dev"**
+  certificate. `--install` copies to `/Applications` (after `pkill -x Kosmonavt`). Minimum macOS 26 (the spec's).
+- Right after `pkill`, `open /Applications/Kosmonavt.app` sometimes fails with -600: wait 2 s and open again.
+
+## Code map
+
+- `KosmonavtCore` (pure, checked by `core-checks`): `LayoutTree` (split tree per Space: insert, remove, swap,
+  resize, even splits, frames with gaps; areas too small for their tiles give no frames), `ScreenOrder` (screens
+  left to right, by direction), `Action` (hot-key actions and their default keys), `Geometry`.
+- App: `Manager` (trees per `SpaceKey` = display UUID + Space ID, adoption, floating rules, reconcile after Space
+  and screen changes, keyboard actions, retile), `WindowTracker` (an `AXObserver` and a serial queue per app; AX
+  never runs on main; snapshots stop waiting for a hung app after 1 s), `SpaceWatcher`, `HotKeys` (Carbon
+  `RegisterEventHotKey`, no event taps, so Kosmonavt can never block input), `Private` (CGS Space calls,
+  `_AXUIElementGetWindow`), `AppDelegate` (menu, pause, trust timer).
+
+## App icon
+
+- The user's artwork: `art/helmet-windows-logo.png` (windows in the visor, with the wordmark) and `art/helmet.png`
+  (plain helmet). `scripts/make-icon.sh` makes `Resources/AppIcon.icns` (copied by `build.sh`): 128 px and up from
+  the windows art (wordmark cropped by `scripts/crop-top.swift`), smaller sizes from the plain helmet, because the
+  windows blur into a smudge there. `scripts/make-icon.swift` puts the ink on Apple's icon plate (824 px of 1024,
+  continuous corners) and thickens lines at small sizes; macOS then shows it without the grey legacy tile.
+- `docs/logo.png` (480 px, with wordmark) heads the README.
+- Menu bar icon: `MenuBarIcon.swift` draws the helmet in lines (shell, visor facing left with a tiled split in it,
+  ear disc, collar, star) as an 18 pt template image; dimmed (`appearsDisabled`) while paused. Status items aren't
+  in CGWindowList on macOS 27, so check changes by rendering the image enlarged, not by capturing the menu bar.
+
+## Signing (why it matters)
+
+- Accessibility permission (TCC) is tied to the signature. Ad-hoc signatures change every build, so the permission
+  would be lost on each rebuild. Hence a stable self-signed identity made by `scripts/make-cert.sh`.
+- OpenSSL 3+/4 writes PKCS12 that `security import` rejects ("MAC verification failed"): the script uses
+  `-keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1`.
+- First use of the key gives `errSecInternalComponent` from a non-GUI shell until someone clicks **Always Allow**
+  in the keychain dialog (run `codesign` once at the Mac).
+- Other Macs: real distribution needs Developer ID signing and notarization (not done yet).
+
+## Traps
+
+- **Never toggle a running window manager's Accessibility permission**: quit it first. Doing it with Spaceman froze
+  input on another Mac.
+- On macOS 27 the permission pane is "Device Control and Data Access".
+- Kosmonavt requires "Displays have separate Spaces" (`com.apple.spaces spans-displays` = 0).
+- Log: `~/Library/Logs/Kosmonavt.log`. It never contains window titles: keep it that way.
+- A screen showing a full-screen app can't take a tiled window (it would land on that screen's hidden desktop):
+  moves skip or refuse it, and Finder opens new windows on such a hidden desktop.
+- **While the screen is locked, apps report no windows**: Kosmonavt adopts 0. Not a bug; test while unlocked.
+- New windows have an empty Space list for a moment, and their focus event arrives before they are known.
+
+## Testing by hand (the user's Macs are in use)
+
+- Never act on windows you didn't create: no `close every window`. Close test windows one by one, by identity.
+- Send a shortcut only after checking the intended app is frontmost (the user may be typing elsewhere).
+- Status menu from System Events: `menu bar item 1 of menu bar 1` of process "Kosmonavt" (there is no menu bar 2).
+- Space and screen state is in the log (`spaces: showing [...] changed [...]`); window IDs and owners come from
+  `CGWindowListCopyWindowInfo` (owner name and bounds only).
