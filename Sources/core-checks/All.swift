@@ -1,0 +1,5 @@
+import Foundation
+
+/// Every checks file adds its function here.
+func runAllChecks() {
+}

@@ -1,0 +1,19 @@
+// swift-tools-version:5.9
+import PackageDescription
+
+// Full data-race checking (as warnings, in the Swift 5 language mode), as in MiniDeck.
+let strict: [SwiftSetting] = [.enableExperimentalFeature("StrictConcurrency")]
+
+let package = Package(
+    name: "Kosmonavt",
+    platforms: [.macOS(.v14)],
+    targets: [
+        // Pure logic (layout tree, drop zones, screen order, config): no AppKit, checked by core-checks.
+        .target(name: "KosmonavtCore", path: "Sources/KosmonavtCore", swiftSettings: strict),
+        .executableTarget(name: "Kosmonavt", dependencies: ["KosmonavtCore"],
+                          path: "Sources/Kosmonavt", swiftSettings: strict),
+        // Neither XCTest nor Swift Testing builds with only the Command Line Tools: plain checks instead.
+        .executableTarget(name: "core-checks", dependencies: ["KosmonavtCore"],
+                          path: "Sources/core-checks", swiftSettings: strict),
+    ]
+)

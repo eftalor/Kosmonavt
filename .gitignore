@@ -2,3 +2,5 @@
 *.app/
 dist/
 .DS_Store
+.superpowers/
+.build-log
