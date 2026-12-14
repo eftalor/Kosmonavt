@@ -1,0 +1,202 @@
+import CoreGraphics
+
+public typealias WindowKey = UInt32            // CGWindowID
+public enum Side: Sendable { case left, right, top, bottom }
+
+/// One screen-and-Space's tiling: a binary tree of splits. Coordinates are top-left origin (AX style).
+public struct LayoutTree: Sendable, Equatable {
+    indirect enum Node: Sendable, Equatable {
+        case leaf(WindowKey)
+        case split(horizontal: Bool, ratio: CGFloat, Node, Node)   // horizontal: side by side
+    }
+
+    static let minRatio: CGFloat = 0.15
+    static let maxRatio: CGFloat = 0.85
+
+    var root: Node?
+
+    public init() {}
+
+    public var windows: [WindowKey] {
+        var out: [WindowKey] = []
+        func walk(_ n: Node) {
+            switch n {
+            case .leaf(let w): out.append(w)
+            case .split(_, _, let a, let b): walk(a); walk(b)
+            }
+        }
+        if let root { walk(root) }
+        return out
+    }
+
+    public var isEmpty: Bool { root == nil }
+
+    public mutating func insert(_ w: WindowKey, splitting target: WindowKey?, side: Side?, area: CGRect) {
+        guard root != nil else { root = .leaf(w); return }
+        let all = frames(in: area, gap: 0)
+        guard let t = target.flatMap({ all[$0] != nil ? $0 : nil }) ?? largest(in: area), let f = all[t] else { return }
+        let s = side ?? (f.width >= f.height ? .right : .bottom)
+        root = Self.replace(root!, leaf: t, with: Self.pair(.leaf(w), .leaf(t), newSide: s))
+    }
+
+    public mutating func insertAtScreenEdge(_ w: WindowKey, side: Side) {
+        guard let r = root else { root = .leaf(w); return }
+        root = Self.pair(.leaf(w), r, newSide: side)
+    }
+
+    public mutating func remove(_ w: WindowKey) {
+        func rm(_ n: Node) -> Node? {
+            switch n {
+            case .leaf(let x): return x == w ? nil : n
+            case .split(let h, let r, let a, let b):
+                switch (rm(a), rm(b)) {
+                case (nil, let b2): return b2
+                case (let a2, nil): return a2
+                case (let a2?, let b2?): return .split(horizontal: h, ratio: r, a2, b2)
+                }
+            }
+        }
+        if let r = root { root = rm(r) }
+    }
+
+    public mutating func swap(_ a: WindowKey, _ b: WindowKey) {
+        func sw(_ n: Node) -> Node {
+            switch n {
+            case .leaf(let x): return .leaf(x == a ? b : x == b ? a : x)
+            case .split(let h, let r, let l, let rt): return .split(horizontal: h, ratio: r, sw(l), sw(rt))
+            }
+        }
+        if let r = root { root = sw(r) }
+    }
+
+    public mutating func resetRatios() {
+        func reset(_ n: Node) -> Node {
+            switch n {
+            case .leaf: return n
+            case .split(let h, _, let a, let b): return .split(horizontal: h, ratio: 0.5, reset(a), reset(b))
+            }
+        }
+        if let r = root { root = reset(r) }
+    }
+
+    /// Moves the nearest ancestor divider on each edge of `w` that changed.
+    public mutating func resize(_ w: WindowKey, to newFrame: CGRect, area: CGRect, gap: CGFloat) {
+        guard let old = frames(in: area, gap: gap)[w], let chain = ancestors(of: w, area: area, gap: gap) else { return }
+        func move(horizontal: Bool, wInFirst: Bool, edge: CGFloat) {
+            guard let a = chain.last(where: { $0.horizontal == horizontal && $0.wInFirst == wInFirst }) else { return }
+            let start = horizontal ? a.rect.minX : a.rect.minY
+            let span = (horizontal ? a.rect.width : a.rect.height) - gap
+            guard span > 0 else { return }
+            let firstSize = wInFirst ? edge - start : edge - gap - start
+            let ratio = min(Self.maxRatio, max(Self.minRatio, firstSize / span))
+            root = Self.setRatio(root!, path: a.path, ratio)
+        }
+        if abs(newFrame.maxX - old.maxX) > 0.5 { move(horizontal: true, wInFirst: true, edge: newFrame.maxX) }
+        if abs(newFrame.minX - old.minX) > 0.5 { move(horizontal: true, wInFirst: false, edge: newFrame.minX) }
+        if abs(newFrame.maxY - old.maxY) > 0.5 { move(horizontal: false, wInFirst: true, edge: newFrame.maxY) }
+        if abs(newFrame.minY - old.minY) > 0.5 { move(horizontal: false, wInFirst: false, edge: newFrame.minY) }
+    }
+
+    public func frames(in area: CGRect, gap: CGFloat) -> [WindowKey: CGRect] {
+        var out: [WindowKey: CGRect] = [:]
+        layout(gap: gap, area: area) { node, rect, _ in
+            if case .leaf(let w) = node { out[w] = rect.integral }
+        }
+        return out
+    }
+
+    /// The window with the biggest tile; on a tie, the last in tree order (new windows spiral inward).
+    public func largest(in area: CGRect) -> WindowKey? {
+        let all = frames(in: area, gap: 0)
+        var best: (WindowKey, CGFloat)?
+        for w in windows {
+            guard let f = all[w] else { continue }
+            let size = f.width * f.height
+            if best == nil || size >= best!.1 { best = (w, size) }
+        }
+        return best?.0
+    }
+
+    /// The nearest tile on `side` that overlaps `w` along the other axis; on a tie, the first in tree order.
+    public func neighbor(of w: WindowKey, toward side: Side, area: CGRect) -> WindowKey? {
+        let all = frames(in: area, gap: 0)
+        guard let f = all[w] else { return nil }
+        var best: (WindowKey, CGFloat)?
+        for c in windows where c != w {
+            guard let g = all[c] else { continue }
+            let dist: CGFloat
+            switch side {
+            case .left:   guard g.maxX <= f.minX + 1, g.minY < f.maxY, g.maxY > f.minY else { continue }; dist = f.minX - g.maxX
+            case .right:  guard g.minX >= f.maxX - 1, g.minY < f.maxY, g.maxY > f.minY else { continue }; dist = g.minX - f.maxX
+            case .top:    guard g.maxY <= f.minY + 1, g.minX < f.maxX, g.maxX > f.minX else { continue }; dist = f.minY - g.maxY
+            case .bottom: guard g.minY >= f.maxY - 1, g.minX < f.maxX, g.maxX > f.minX else { continue }; dist = g.minY - f.maxY
+            }
+            if best == nil || dist < best!.1 { best = (c, dist) }
+        }
+        return best?.0
+    }
+
+    // MARK: - Internals
+
+    /// Visits every node with its rect (gap already applied) and its path (false = first child).
+    private func layout(gap: CGFloat, area: CGRect, _ visit: (Node, CGRect, [Bool]) -> Void) {
+        func walk(_ n: Node, _ r: CGRect, _ path: [Bool]) {
+            visit(n, r, path)
+            guard case .split(let h, let ratio, let a, let b) = n else { return }
+            if h {
+                let first = ((r.width - gap) * ratio).rounded()
+                walk(a, CGRect(x: r.minX, y: r.minY, width: first, height: r.height), path + [false])
+                walk(b, CGRect(x: r.minX + first + gap, y: r.minY, width: r.width - first - gap, height: r.height), path + [true])
+            } else {
+                let first = ((r.height - gap) * ratio).rounded()
+                walk(a, CGRect(x: r.minX, y: r.minY, width: r.width, height: first), path + [false])
+                walk(b, CGRect(x: r.minX, y: r.minY + first + gap, width: r.width, height: r.height - first - gap), path + [true])
+            }
+        }
+        if let root { walk(root, area.insetBy(dx: gap, dy: gap), []) }
+    }
+
+    private struct Ancestor { let path: [Bool]; let horizontal: Bool; let rect: CGRect; let wInFirst: Bool }
+
+    /// The splits above `w`, root first.
+    private func ancestors(of w: WindowKey, area: CGRect, gap: CGFloat) -> [Ancestor]? {
+        var splits: [[Bool]: (Bool, CGRect)] = [:]
+        var leafPath: [Bool]?
+        layout(gap: gap, area: area) { node, rect, path in
+            switch node {
+            case .leaf(let x): if x == w { leafPath = path }
+            case .split(let h, _, _, _): splits[path] = (h, rect)
+            }
+        }
+        guard let lp = leafPath else { return nil }
+        return (0..<lp.count).compactMap { depth in
+            let p = Array(lp.prefix(depth))
+            guard let (h, rect) = splits[p] else { return nil }
+            return Ancestor(path: p, horizontal: h, rect: rect, wInFirst: !lp[depth])
+        }
+    }
+
+    private static func pair(_ new: Node, _ old: Node, newSide: Side) -> Node {
+        switch newSide {
+        case .left:   return .split(horizontal: true, ratio: 0.5, new, old)
+        case .right:  return .split(horizontal: true, ratio: 0.5, old, new)
+        case .top:    return .split(horizontal: false, ratio: 0.5, new, old)
+        case .bottom: return .split(horizontal: false, ratio: 0.5, old, new)
+        }
+    }
+
+    private static func replace(_ n: Node, leaf t: WindowKey, with new: Node) -> Node {
+        switch n {
+        case .leaf(let x): return x == t ? new : n
+        case .split(let h, let r, let a, let b): return .split(horizontal: h, ratio: r, replace(a, leaf: t, with: new), replace(b, leaf: t, with: new))
+        }
+    }
+
+    private static func setRatio(_ n: Node, path: [Bool], _ ratio: CGFloat) -> Node {
+        guard case .split(let h, let r, let a, let b) = n else { return n }
+        guard let step = path.first else { return .split(horizontal: h, ratio: ratio, a, b) }
+        let rest = Array(path.dropFirst())
+        return step ? .split(horizontal: h, ratio: r, a, setRatio(b, path: rest, ratio))
+                    : .split(horizontal: h, ratio: r, setRatio(a, path: rest, ratio), b)
+    }
+}
