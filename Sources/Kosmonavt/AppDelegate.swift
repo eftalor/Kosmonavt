@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         statusItem.menu = menu
         trusted = Permissions.isTrusted()
+        Log.info("trusted=\(trusted) separateSpaces=\(Permissions.separateSpaces())")
         if !trusted { Permissions.prompt() }
         trustTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             MainActor.assumeIsolated { self.recheckTrust() }
