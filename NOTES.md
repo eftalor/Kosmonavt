@@ -29,6 +29,7 @@ If design issues keep coming back after a week, build. If it's mostly fixable th
 | Date | What happened | Group | Notes |
 |---|---|---|---|
 | 2026-12-14 | A window on another macOS Space disappears, then appears seconds after switching to that Space | Design | Spaceman "assumes one macOS Space per display" (its docs/limitations.md): it parks windows off-screen and holds ~0.7 s or more after each Space switch. Small nuisance, but it happens on every switch. |
+| 2026-12-14 | Switching to a Space with one full-screen-sized window: it is halved, then a second later fills the screen again | Design | Same cause as the first entry: Spaceman assumes one Space per display, so on arrival it briefly lays out the window next to another Space's window, then corrects. Kosmonavt keeps a tree per Space and doesn't retile on arrival when nothing changed. |
 | 2026-12-14 | Focus border: thick, bright blue, only on/off (`[labs] focus_border`) | Fixable (turn it off) | Requirement 5 asks for a configurable one. |
 | 2026-12-14 | The menu bar icon shows Spaceman workspace numbers, useless when only macOS Spaces are used | Feature idea | See "Spaces and windows menu" below. |
 
