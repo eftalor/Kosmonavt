@@ -25,6 +25,8 @@ enum TrackerEvent: Sendable {
     case focused(CGWindowID)
     case minimized(CGWindowID)
     case appTerminated(pid_t)
+    case appHidden(pid_t)
+    case appUnhidden(pid_t)
 }
 
 /// One per running regular app: its AXObserver and the serial queue all its AX calls run on.
@@ -59,6 +61,14 @@ final class AppWatcher: @unchecked Sendable {
             watch(w)
             return WindowInfo(w).map { (w, $0, bundleID) }
         }
+    }
+
+    /// The app's focused window (on `queue`), watched from now on.
+    func focusedWindow() -> AXWindow? {
+        guard let el: AXUIElement = AXWindow.attr(appElement, kAXFocusedWindowAttribute) else { return nil }
+        guard let w = lookup(el) ?? AXWindow(app: pid, element: el) else { return nil }
+        watch(w)
+        return w
     }
 
     /// The app's windows now (on `queue`); starts watching any not seen before.
@@ -151,6 +161,24 @@ final class WindowTracker {
                 self?.onEvent(.appTerminated(pid))
             }
         })
+        // Switching apps sends no focused-window change: ask the newly active app for its focused window.
+        observers.append(center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil,
+                                            queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            let pid = app.processIdentifier
+            MainActor.assumeIsolated {
+                guard let w = self?.watchers[pid] else { return }
+                w.queue.async { if let win = w.focusedWindow() { w.send(.focused(win.id)) } }
+            }
+        })
+        for (name, hidden) in [(NSWorkspace.didHideApplicationNotification, true),
+                               (NSWorkspace.didUnhideApplicationNotification, false)] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+                let pid = app.processIdentifier
+                MainActor.assumeIsolated { self?.onEvent(hidden ? .appHidden(pid) : .appUnhidden(pid)) }
+            })
+        }
         let apps = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && $0.processIdentifier != getpid()
         }

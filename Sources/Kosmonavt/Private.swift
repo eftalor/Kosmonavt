@@ -33,6 +33,26 @@ enum Private {
 
     static func activeSpace(forDisplay uuid: String) -> UInt64? { activeSpaces()[uuid] }
 
+    /// Displays whose showing Space is a macOS full-screen Space (type 4): no tiled window can go there.
+    static func fullScreenDisplays() -> Set<String> {
+        guard let displays = CGSCopyManagedDisplaySpaces(CGSMainConnectionID()) as? [[String: Any]] else { return [] }
+        var out: Set<String> = []
+        for d in displays {
+            guard let uuid = d["Display Identifier"] as? String, let current = d["Current Space"] as? [String: Any],
+                  let type = current["type"] as? NSNumber, type.intValue == 4 else { continue }
+            out.insert(uuid)
+        }
+        return out
+    }
+
+    /// Whether the window server still has this window (public CoreGraphics call; no Screen Recording needed).
+    static func windowExists(_ id: CGWindowID) -> Bool {
+        var value = UnsafeRawPointer(bitPattern: UInt(id))
+        guard value != nil, let arr = CFArrayCreate(nil, &value, 1, nil),
+              let desc = CGWindowListCreateDescriptionFromArray(arr) as? [[String: Any]] else { return false }
+        return !desc.isEmpty
+    }
+
     /// The Spaces a window is on (more than one for "all desktops" windows).
     static func spaces(ofWindow id: CGWindowID) -> [UInt64] {
         let arr = [NSNumber(value: id)] as CFArray

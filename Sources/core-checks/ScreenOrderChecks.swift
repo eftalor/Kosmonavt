@@ -18,3 +18,18 @@ func screenOrderChecks() {
     let stacked = (id: "S", frame: CGRect(x: 0, y: -600, width: 1000, height: 600))
     checkEqual(ScreenOrder.leftToRight([a, stacked]), ["S", "A"], "same minX: top first")
 }
+
+/// A real three-screen layout (AX coordinates): far-left external, built-in, LG (main).
+func screenDirectionChecks() {
+    let lg = (id: "LG", frame: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+    let builtIn = (id: "IN", frame: CGRect(x: -1710, y: 38, width: 1710, height: 1112))
+    let far = (id: "FAR", frame: CGRect(x: -3630, y: -31, width: 1920, height: 1080))
+    let all = [lg, builtIn, far]
+    checkEqual(ScreenOrder.inDirection(from: "LG", toward: .left, in: all), ["IN", "FAR"], "left of LG: nearest first")
+    checkEqual(ScreenOrder.inDirection(from: "LG", toward: .right, in: all), [], "nothing right of LG")
+    checkEqual(ScreenOrder.inDirection(from: "FAR", toward: .right, in: all), ["IN", "LG"], "right of FAR: nearest first")
+    checkEqual(ScreenOrder.inDirection(from: "IN", toward: .left, in: all), ["FAR"], "left of the built-in")
+    checkEqual(ScreenOrder.inDirection(from: "NOPE", toward: .left, in: all), [], "unknown screen: nothing")
+    checkEqual(ScreenOrder.next(from: "LG", toward: .left, in: all), "IN", "next is the nearest")
+    checkEqual(ScreenOrder.leftToRight(all), ["FAR", "IN", "LG"], "three screens numbered left to right")
+}

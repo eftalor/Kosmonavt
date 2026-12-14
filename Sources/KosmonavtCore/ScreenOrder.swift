@@ -9,10 +9,11 @@ public enum ScreenOrder {
         s.sorted { ($0.frame.minX, $0.frame.minY) < ($1.frame.minX, $1.frame.minY) }.map(\.id)
     }
 
-    /// The nearest screen (by centre distance) whose centre lies on `side` of this one's centre.
-    public static func next(from id: String, toward side: Side, in s: [Screen]) -> String? {
-        guard let from = s.first(where: { $0.id == id }) else { return nil }
+    /// Every screen whose centre lies on `side` of this one's centre, nearest (by centre distance) first.
+    public static func inDirection(from id: String, toward side: Side, in s: [Screen]) -> [String] {
+        guard let from = s.first(where: { $0.id == id }) else { return [] }
         let c = CGPoint(x: from.frame.midX, y: from.frame.midY)
+        func dist(_ r: CGRect) -> CGFloat { hypot(r.midX - c.x, r.midY - c.y) }
         return s.filter { other in
             guard other.id != id else { return false }
             switch side {
@@ -21,6 +22,11 @@ public enum ScreenOrder {
             case .top: return other.frame.midY < c.y
             case .bottom: return other.frame.midY > c.y
             }
-        }.min { hypot($0.frame.midX - c.x, $0.frame.midY - c.y) < hypot($1.frame.midX - c.x, $1.frame.midY - c.y) }?.id
+        }.sorted { dist($0.frame) < dist($1.frame) }.map(\.id)
+    }
+
+    /// The nearest screen whose centre lies on `side` of this one's centre.
+    public static func next(from id: String, toward side: Side, in s: [Screen]) -> String? {
+        inDirection(from: id, toward: side, in: s).first
     }
 }

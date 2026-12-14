@@ -4,4 +4,6 @@ import Foundation
 func runAllChecks() {
     layoutTreeChecks()
     screenOrderChecks()
+    screenDirectionChecks()
+    actionChecks()
 }

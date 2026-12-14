@@ -1,4 +1,5 @@
 import AppKit
+import KosmonavtCore
 
 extension Notification.Name {
     static let kosmonavtPausedChanged = Notification.Name("kosmonavtPausedChanged")
@@ -39,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !trusted { Permissions.prompt() }
         manager = Manager { [unowned self] in self.active }
         manager.update()
+        HotKeys.register(Action.defaults) { [unowned self] action in self.hotKey(action) }
         trustTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             MainActor.assumeIsolated { self.recheckTrust() }
         }
@@ -82,6 +84,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func grant() { Permissions.prompt() }
     @objc func togglePause() { paused.toggle() }
+
+    /// Pause comes first and never waits on Accessibility (the emergency stop).
+    private func hotKey(_ action: Action) {
+        if action == .pauseAll { paused.toggle(); return }
+        manager.perform(action)
+    }
     @objc private func about() {
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(nil)
