@@ -1,8 +1,8 @@
 # Kosmonavt: notes (started 2026-12-14)
 
 A possible window manager of our own, named after Spaceman ("Kosmonavt", pronounced *kas-ma-NAFT*).
-**Not decided yet.** This file collects what bothers me while trying Spaceman for a week, and becomes the spec if
-we build.
+**Decided 2026-12-14: we build it.** This file keeps the requirements, the hiccups that motivated it, and the
+research; the design is `docs/superpowers/specs/2026-12-14-kosmonavt-design.md`.
 
 ## Principles: very opinionated 😄
 
