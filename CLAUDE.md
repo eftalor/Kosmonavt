@@ -32,6 +32,9 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
   drags and resizes, polled at 30 Hz only while one lasts; nothing retiles during a drag), `OverlayWindow` (drop
   preview, the Tile/Free label), `ConfigFile` (`~/.config/kosmonavt/config.toml`, never written by the app;
   Tile/Free goes to `screens.toml`).
+- Locking the screen can make sleeping displays report their Spaces gone, and apps list no windows while locked:
+  `SpaceWatcher` holds changes while `CGSSessionScreenIsLocked` and re-checks everything 1 s after
+  `com.apple.screenIsUnlocked`. (Before 0.3.1, a lock dropped every layout and nothing re-adopted the windows.)
 - If windows snap back to other positions within a second, another window manager is running (Spaceman started
   at login once): `pgrep -lf -i spaceman`.
 
