@@ -37,6 +37,15 @@ func configChecks() {
         checkEqual(KeyCombo.parse(Action.defaultText[a] ?? ""), Action.defaults[a], "default text matches default key: \(a.configName)")
     }
 
+    // Floating windows: a dashed border by default, or solid, or none.
+    checkEqual(Config().border.float, .dashed, "floating windows: dashed by default")
+    checkEqual(parse("[border]\nfloat = \"solid\"")?.border.float, .solid, "float border solid")
+    checkEqual(parse("[border]\nfloat = \"off\"")?.border.float, .off, "float border off")
+    var floatErr = ""
+    do { _ = try Config.parse("[border]\nfloat = \"wavy\"") } catch { floatErr = error.message }
+    checkEqual(floatErr, "border float is \"dashed\", \"solid\" or \"off\"", "float border: unknown style refused")
+    checkEqual(try? Config.parse(Config.defaultFileText).border.float, .dashed, "default file says dashed")
+
     // state.toml, written whole by the app: Tile/Free per screen and the border on/off from ⌃⌥B.
     let st = Config.applyingState(Config.stateText(screens: ["A": .free, "B": .tile], borderEnabled: false), to: Config())
     checkEqual(st.screens, ["A": .free, "B": .tile], "state: screens round trip")
