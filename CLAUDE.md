@@ -76,6 +76,11 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
 - **Open and Save panels are two windows** (the app's and the Open and Save Panel Service's, drawn over it). Tiling
   one breaks it (a stray glass rectangle). `isFilePanel` floats a window the service's window mostly overlaps.
 - New windows have an empty Space list for a moment, and their focus event arrives before they are known.
+- **Main-thread cost per window event:** `Screens.current()` is cached (cleared on a screen-parameters change, an
+  unlock, and when a screen change settles); read Spaces once per pass (`showingKeys()`, `Private.displaySpaces()`),
+  not once per screen. Never call `CGWindowListCopyWindowInfo` per window (`filePanelFrames` once per pass).
+- **App activation from Kosmonavt** (never the active app) can be refused since macOS 14: `AXWindow.focus()` sets the
+  app's `AXFrontmost` through Accessibility first, then calls `activate()`.
 
 ## Testing by hand (the user's Macs are in use)
 

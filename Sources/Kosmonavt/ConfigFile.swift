@@ -6,9 +6,9 @@ import KosmonavtCore
 @MainActor
 final class ConfigFile {
     static let url = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".config/kosmonavt/config.toml")
+        .appending(path: ".config/kosmonavt/config.toml")
     /// Tile/Free per screen and the border on/off: the only file the app writes, so config.toml is never rewritten.
-    static let stateURL = url.deletingLastPathComponent().appendingPathComponent("state.toml")
+    static let stateURL = url.deletingLastPathComponent().appending(path: "state.toml")
     private var borderSaved: Bool?
     private(set) var config = Config()
     private(set) var error: ConfigError?

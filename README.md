@@ -164,7 +164,7 @@ the tile's corner instead of fighting them.
 
 ## Status
 
-Early (0.5), and used every day. A menu of Spaces and windows comes in a later version. The design is in
+Early (0.5.1), and used every day. A menu of Spaces and windows comes in a later version. The design is in
 `docs/superpowers/specs/`. Bugs and ideas are welcome in [Issues](https://github.com/eftalor/Kosmonavt/issues).
 
 ## Build from source

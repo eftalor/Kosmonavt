@@ -44,7 +44,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         manager.onScreenModesChanged = { [unowned self] modes in self.configFile.writeScreens(modes) }
         manager.onBorderToggled = { [unowned self] on in self.configFile.writeBorder(on) }
         manager.update()
-        trustTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+        // macOS announces changes to the Accessibility list; the answer can lag the notice a little, so look
+        // again shortly after. A slow timer stays as a fallback.
+        DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.accessibility.api"), object: nil,
+                                                            queue: .main) { _ in
+            MainActor.assumeIsolated {
+                self.recheckTrust()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { self.recheckTrust() } }
+            }
+        }
+        trustTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { _ in
             MainActor.assumeIsolated { self.recheckTrust() }
         }
     }
@@ -57,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NotificationCenter.default.post(name: .kosmonavtPausedChanged, object: nil)
     }
 
-    @objc private func logWindows() { Debug.logWindows() }
+    @objc private func logWindows() { Debug.logWindows { [weak self] in self?.manager.tracker.appWatcher($0)?.queue } }
 
     /// Gap, float list and shortcuts from the config; a bad shortcut keeps its default.
     private func applyConfig() {
@@ -167,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         manager.perform(action)
     }
     @objc private func about() {
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         NSApp.orderFrontStandardAboutPanel(nil)
     }
     @objc private func quit() { NSApp.terminate(nil) }

@@ -10,7 +10,28 @@ struct ScreenInfo: Sendable, Equatable {
 
 @MainActor
 enum Screens {
+    private static var cached: [ScreenInfo]?
+    private static var observer: NSObjectProtocol?
+
+    /// The screens now. Kept until the screen setup changes (the Dock or menu bar moving counts): every window event
+    /// asks, and reading them anew each time was the main thread's biggest cost.
     static func current() -> [ScreenInfo] {
+        if let cached { return cached }
+        if observer == nil {
+            observer = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                                              object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { invalidate() }
+            }
+        }
+        let now = read()
+        cached = now
+        return now
+    }
+
+    /// Read again on the next ask (after a screen change, an unlock or a wake).
+    static func invalidate() { cached = nil }
+
+    private static func read() -> [ScreenInfo] {
         guard let primaryHeight = NSScreen.screens.first?.frame.height else { return [] }
         func ax(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: primaryHeight - r.maxY, width: r.width, height: r.height) }
         return NSScreen.screens.compactMap { s in

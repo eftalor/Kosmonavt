@@ -33,6 +33,7 @@ final class SpaceWatcher {
 
     private func unlocked() {
         Log.info("screen unlocked: checking everything")
+        Screens.invalidate()
         screensChanged = true
         pending?.cancel()
         let item = DispatchWorkItem { MainActor.assumeIsolated { self.fire() } }
@@ -43,13 +44,14 @@ final class SpaceWatcher {
     private func fire() {
         guard !Self.screenLocked() else { Log.info("screen locked: holding the Space/screen change"); return }
         let screens = screensChanged
+        if screens { Screens.invalidate() }   // settled: read them once more
         screensChanged = false
         onChange(screens)
     }
 
     /// Several notifications arrive together (one per display); one call after they settle.
     private func changed(screens: Bool) {
-        if screens { screensChanged = true }
+        if screens { screensChanged = true; Screens.invalidate() }
         pending?.cancel()
         let item = DispatchWorkItem { MainActor.assumeIsolated { self.fire() } }
         pending = item

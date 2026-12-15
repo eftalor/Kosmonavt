@@ -54,9 +54,14 @@ struct AXWindow: @unchecked Sendable {
         AXUIElementSetAttributeValue(element, "AXFullScreen" as CFString, on as CFBoolean)
     }
 
+    /// Main window, raised, and its app brought to the front through Accessibility: since macOS 14 an app that
+    /// isn't active (Kosmonavt never is) may be refused `activate()`, which stays as a second try.
     func focus() {
         AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
         AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+        let appEl = AXUIElementCreateApplication(app)
+        AXUIElementSetMessagingTimeout(appEl, 0.5)
+        AXUIElementSetAttributeValue(appEl, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         DispatchQueue.main.async { NSRunningApplication(processIdentifier: app)?.activate() }
     }
 

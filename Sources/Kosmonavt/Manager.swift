@@ -93,8 +93,9 @@ final class Manager {
         case .existing(let all):
             // Adopt in on-screen order: left to right, then top to bottom.
             var touched: Set<SpaceKey> = []
+            let panels = Private.filePanelFrames()
             for (w, info, bundle) in Self.onScreenOrder(all) {
-                if let key = adopt(w, info, bundle, target: nil) { touched.insert(key) }
+                if let key = adopt(w, info, bundle, target: nil, panels: panels) { touched.insert(key) }
             }
             Log.info("adopted \(windows.count) windows on \(touched.count) screens")
             // Nothing reports focus until it changes: ask the frontmost app, so the border shows at once.
@@ -166,19 +167,27 @@ final class Manager {
         SpaceKey(display: screen, space: Private.activeSpace(forDisplay: screen) ?? 0)
     }
 
+    /// The showing Space of every screen, from one read of the window server.
+    func showingKeys() -> Set<SpaceKey> {
+        let active = Private.activeSpaces()
+        return Set(Screens.current().map { SpaceKey(display: $0.uuid, space: active[$0.uuid] ?? 0) })
+    }
+
     /// The screen and showing Space a window's frame is on; nil if that screen shows a full-screen app.
     private func placeKey(_ info: WindowInfo) -> SpaceKey? {
+        let spaces = Private.displaySpaces()
         guard let screen = Screens.containing(info.frame, in: Screens.current()),
-              let active = Private.activeSpace(forDisplay: screen.uuid),
-              !Private.fullScreenDisplays().contains(screen.uuid) else { return nil }
+              let active = spaces.active[screen.uuid],
+              !spaces.fullScreen.contains(screen.uuid) else { return nil }
         return SpaceKey(display: screen.uuid, space: active)
     }
 
     /// Why a window floats, or nil if it can be tiled. `byHand` (⌃⌥F): the float list and the size threshold
-    /// don't apply, because the user asked.
-    private func floatReason(_ id: CGWindowID, _ info: WindowInfo, app: pid_t, bundle: String?, byHand: Bool = false) -> String? {
+    /// don't apply, because the user asked. `panels`: the Open and Save panels' frames, when the caller has them.
+    private func floatReason(_ id: CGWindowID, _ info: WindowInfo, app: pid_t, bundle: String?, byHand: Bool = false,
+                             panels: [CGRect]? = nil) -> String? {
         if !info.standard { return "not a standard window" }
-        if Self.isFilePanel(info.frame) { return "open or save panel" }
+        if Self.isFilePanel(info.frame, panels: panels) { return "open or save panel" }
         if !info.resizable { return "not resizable" }
         if info.minimized { return "minimized" }
         if info.fullScreen { return "full screen" }
@@ -192,8 +201,8 @@ final class Manager {
         return nil
     }
 
-    static func isFilePanel(_ frame: CGRect) -> Bool {
-        Private.filePanelFrames().contains { Geometry.mostlyOverlap($0, frame) }
+    static func isFilePanel(_ frame: CGRect, panels: [CGRect]? = nil) -> Bool {
+        (panels ?? Private.filePanelFrames()).contains { Geometry.mostlyOverlap($0, frame) }
     }
 
     /// A tiled window that turned out to be an Open or Save panel: untile it and give it back its own frame.
@@ -216,9 +225,10 @@ final class Manager {
 
     /// Adds a window to the tree of the Space it's on; returns the key, or nil if it floats.
     @discardableResult
-    private func adopt(_ w: AXWindow, _ info: WindowInfo, _ bundle: String?, target: CGWindowID?) -> SpaceKey? {
+    private func adopt(_ w: AXWindow, _ info: WindowInfo, _ bundle: String?, target: CGWindowID?,
+                       panels: [CGRect]? = nil) -> SpaceKey? {
         guard windows[w.id] == nil, !inFlight.contains(w.id) else { return nil }
-        if let why = floatReason(w.id, info, app: w.app, bundle: bundle) { noteFloat(w.id, why); return nil }
+        if let why = floatReason(w.id, info, app: w.app, bundle: bundle, panels: panels) { noteFloat(w.id, why); return nil }
         guard let key = placeKey(info) else { noteFloat(w.id, "its screen shows a full-screen app"); return nil }
         guard !isFree(key.display) else { noteFloat(w.id, "its screen is Free"); return nil }
         let spaces = Private.spaces(ofWindow: w.id)
@@ -286,7 +296,7 @@ final class Manager {
 
     private func reconcile(with all: [(AXWindow, WindowInfo, String?)], retileAll: Bool) {
         guard running else { return }
-        let showing = Set(Screens.current().map { currentKey(for: $0.uuid) })
+        let showing = showingKeys()
         var changed: Set<SpaceKey> = []
         for key in showing {
             for id in trees[key]?.windows ?? [] where !inFlight.contains(id) {
@@ -298,6 +308,8 @@ final class Manager {
                 changed.insert(key)
             }
         }
+        // The panels once for every window that might be adopted, not once per window.
+        let panels = all.contains { windows[$0.0.id] == nil } ? Private.filePanelFrames() : []
         for (w, info, bundle) in Self.onScreenOrder(all) {
             // Filed under another Space than the showing one it's on now (moved in Mission Control while
             // its old Space was hidden): take it out there, adopt it here.
@@ -306,7 +318,7 @@ final class Manager {
                 remove(w.id, retileAfter: false)
                 changed.insert(old)
             }
-            if windows[w.id] == nil, let key = adopt(w, info, bundle, target: nil) { changed.insert(key) }
+            if windows[w.id] == nil, let key = adopt(w, info, bundle, target: nil, panels: panels) { changed.insert(key) }
         }
         if retileAll { changed.formUnion(showing.filter { trees[$0] != nil }) }
         changed.formUnion(needsApply.intersection(showing))
@@ -650,7 +662,7 @@ final class Manager {
     /// none. Called after every window event, so it follows moves and resizes.
     func updateBorder() {
         guard running, borderStyle.enabled, drag == nil, settling == nil, let id = front else { border.hide(); return }
-        let showing = Set(Screens.current().compactMap { currentKey(for: $0.uuid) })
+        let showing = showingKeys()
         if windows[id] != nil {
             guard let key = keyOf[id], showing.contains(key), let frame = Private.bounds(of: id) else { border.hide(); return }
             border.show(around: frame, window: id)

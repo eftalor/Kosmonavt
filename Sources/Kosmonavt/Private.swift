@@ -20,17 +20,7 @@ enum Private {
     }
 
     /// Display UUID → its current Space ID. Needs "Displays have separate Spaces".
-    static func activeSpaces() -> [String: UInt64] {
-        guard let displays = CGSCopyManagedDisplaySpaces(CGSMainConnectionID()) as? [[String: Any]] else { return [:] }
-        var out: [String: UInt64] = [:]
-        for d in displays {
-            guard let uuid = d["Display Identifier"] as? String,
-                  let current = d["Current Space"] as? [String: Any],
-                  let id = (current["id64"] ?? current["ManagedSpaceID"]) as? NSNumber else { continue }
-            out[uuid] = id.uint64Value
-        }
-        return out
-    }
+    static func activeSpaces() -> [String: UInt64] { displaySpaces().active }
 
     static func activeSpace(forDisplay uuid: String) -> UInt64? { activeSpaces()[uuid] }
 
@@ -46,15 +36,19 @@ enum Private {
     }
 
     /// Displays whose showing Space is a macOS full-screen Space (type 4): no tiled window can go there.
-    static func fullScreenDisplays() -> Set<String> {
-        guard let displays = CGSCopyManagedDisplaySpaces(CGSMainConnectionID()) as? [[String: Any]] else { return [] }
-        var out: Set<String> = []
+    static func fullScreenDisplays() -> Set<String> { displaySpaces().fullScreen }
+
+    /// Each display's showing Space, and the displays showing a full-screen Space, from one read.
+    static func displaySpaces() -> (active: [String: UInt64], fullScreen: Set<String>) {
+        guard let displays = CGSCopyManagedDisplaySpaces(CGSMainConnectionID()) as? [[String: Any]] else { return ([:], []) }
+        var active: [String: UInt64] = [:]
+        var full: Set<String> = []
         for d in displays {
-            guard let uuid = d["Display Identifier"] as? String, let current = d["Current Space"] as? [String: Any],
-                  let type = current["type"] as? NSNumber, type.intValue == 4 else { continue }
-            out.insert(uuid)
+            guard let uuid = d["Display Identifier"] as? String, let current = d["Current Space"] as? [String: Any] else { continue }
+            if let id = (current["id64"] ?? current["ManagedSpaceID"]) as? NSNumber { active[uuid] = id.uint64Value }
+            if (current["type"] as? NSNumber)?.intValue == 4 { full.insert(uuid) }
         }
-        return out
+        return (active, full)
     }
 
     /// Whether the window server still has this window (public CoreGraphics call; no Screen Recording needed).
@@ -83,11 +77,15 @@ enum Private {
 
     /// Frames of the windows the Open and Save Panel Service shows on screen. An app's Open or Save panel is two
     /// windows: the app's own and the service's, drawn over it. Resizing them breaks the panel.
+    /// The service's processes are looked up once per call, not once per window.
     static func filePanelFrames() -> [CGRect] {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+        let service = Set(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.appkit.xpc.openAndSavePanelService")
+            .map(\.processIdentifier))
+        guard !service.isEmpty,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
         return list.compactMap { w in
             guard (w[kCGWindowLayer as String] as? Int) == 0, let pid = w[kCGWindowOwnerPID as String] as? pid_t,
-                  NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.appkit.xpc.openAndSavePanelService",
+                  service.contains(pid),
                   let b = w[kCGWindowBounds as String] as? NSDictionary else { return nil }
             return CGRect(dictionaryRepresentation: b)
         }
