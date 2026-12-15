@@ -5,6 +5,7 @@ struct ScreenInfo: Sendable, Equatable {
     let uuid: String
     let frame: CGRect
     let usable: CGRect   // without the menu bar and Dock
+    var name = ""        // NSScreen.localizedName, for the menu
 }
 
 @MainActor
@@ -16,7 +17,7 @@ enum Screens {
             guard let n = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
                   let u = CGDisplayCreateUUIDFromDisplayID(n.uint32Value)?.takeRetainedValue(),
                   let uuid = CFUUIDCreateString(nil, u) as String? else { return nil }
-            return ScreenInfo(uuid: uuid, frame: ax(s.frame), usable: ax(s.visibleFrame))
+            return ScreenInfo(uuid: uuid, frame: ax(s.frame), usable: ax(s.visibleFrame), name: s.localizedName)
         }
     }
 

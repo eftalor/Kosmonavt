@@ -8,4 +8,5 @@ func runAllChecks() {
     actionChecks()
     reviewFixChecks()
     dropZoneChecks()
+    configChecks()
 }

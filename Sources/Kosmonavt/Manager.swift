@@ -24,7 +24,7 @@ final class Manager {
     /// Floated by hand (⌃⌥F): never tiled automatically. Kept across pause.
     var userFloated: Set<CGWindowID> = []
     /// Each window's frame from before Kosmonavt first tiled it. Kept across pause.
-    private var originalFrame: [CGWindowID: CGRect] = [:]
+    var originalFrame: [CGWindowID: CGRect] = [:]
     /// Windows being moved between screens: reconcile leaves them alone until the move has landed.
     var inFlight: Set<CGWindowID> = []
     /// The last reason logged for a floating window, so each reason is logged once.
@@ -36,6 +36,10 @@ final class Manager {
     let overlay = OverlayWindow()
     /// Windows we just moved ourselves: their move events aren't the user's drags.
     var selfMoved: [CGWindowID: Date] = [:]
+    /// Tile or Free per screen (display UUID; missing = Tile), from the config. Changes are saved through
+    /// `onScreenModesChanged`.
+    private(set) var screenModes: [String: ScreenMode] = [:]
+    var onScreenModesChanged: (([String: ScreenMode]) -> Void)?
     /// Spaces whose retile waited for the drag to end.
     var heldRetiles: Set<SpaceKey> = []
     lazy var tracker = WindowTracker { [weak self] in self?.handle($0) }
@@ -160,6 +164,7 @@ final class Manager {
         guard windows[w.id] == nil, !inFlight.contains(w.id) else { return nil }
         if let why = floatReason(w.id, info, app: w.app, bundle: bundle) { noteFloat(w.id, why); return nil }
         guard let key = placeKey(info) else { noteFloat(w.id, "its screen shows a full-screen app"); return nil }
+        guard !isFree(key.display) else { noteFloat(w.id, "its screen is Free"); return nil }
         let spaces = Private.spaces(ofWindow: w.id)
         // A brand-new window isn't on any Space yet for a moment; it opens on the one showing.
         guard spaces.isEmpty || spaces == [key.space] else {   // another Space, or all Spaces: leave it
@@ -261,7 +266,9 @@ final class Manager {
         switch action {
         case .pauseAll:
             break
-        case .toggleScreenMode, .toggleBorder:
+        case .toggleScreenMode:
+            toggleScreenModeHere()
+        case .toggleBorder:
             Log.info("\(action.rawValue): comes in a later phase")
         case .moveLeft:
             moveFocused(action) { from, screens in Self.screen(toward: .left, of: from, in: screens) }
@@ -351,15 +358,17 @@ final class Manager {
         remove(w.id)   // its old tree closes the gap
         inFlight.insert(w.id)
         let key = currentKey(for: uuid)
-        if !Private.fullScreenDisplays().contains(uuid),
+        if !Private.fullScreenDisplays().contains(uuid), !isFree(uuid),
            wasTiled || floatReason(w.id, info, app: w.app, bundle: watcher.bundleID) == nil {
             place(w, info, in: key, target: nil)   // splits the largest tile, or fills an empty screen
             retile(key)
             Log.info("\(action.rawValue) \(w.id) → \(key)")
         } else {
-            // A floating window keeps its size, centred on the new screen.
-            let size = CGSize(width: min(info.frame.width, screen.usable.width),
-                              height: min(info.frame.height, screen.usable.height))
+            // A floating window keeps its size, centred on the new screen; a tiled one going to a Free screen gets
+            // back its size from before it was first tiled.
+            let own = wasTiled ? (originalFrame[w.id]?.size ?? info.frame.size) : info.frame.size
+            let size = CGSize(width: min(own.width, screen.usable.width),
+                              height: min(own.height, screen.usable.height))
             let frame = CGRect(x: screen.usable.midX - size.width / 2, y: screen.usable.midY - size.height / 2,
                                width: size.width, height: size.height).integral
             watcher.queue.async { w.setFrame(frame) }
@@ -412,6 +421,7 @@ final class Manager {
                     return
                 }
                 guard let key = self.placeKey(info) else { return }
+                guard !self.isFree(key.display) else { Log.info("tile \(w.id) by hand: its screen is Free"); return }
                 self.userFloated.remove(w.id)
                 self.place(w, info, in: key, target: nil)
                 self.retile(key)
@@ -439,6 +449,47 @@ final class Manager {
         }
     }
 
+    // MARK: - Tile / Free per screen
+
+    func isFree(_ display: String) -> Bool { screenModes[display] == .free }
+
+    /// ⌃⌥T on "this screen": the focused window's, else the one under the pointer.
+    private func toggleScreenModeHere() {
+        withFocused { _, info in
+            guard self.running else { return }
+            let screens = Screens.current()
+            guard let s = info.flatMap({ Screens.containing($0.frame, in: screens) }) ?? Self.pointerScreen() else { return }
+            self.setScreenMode(self.isFree(s.uuid) ? .tile : .free, for: s.uuid)
+            OverlayWindow.flash(self.isFree(s.uuid) ? "Free" : "Tile", on: s.frame)
+        }
+    }
+
+    /// Switches a screen and saves it. Tile → Free: its windows stay where they are. Free → Tile: they tile, in
+    /// on-screen order.
+    func setScreenMode(_ mode: ScreenMode, for display: String) {
+        guard (screenModes[display] ?? .tile) != mode else { return }
+        screenModes[display] = mode == .free ? .free : nil
+        onScreenModesChanged?(screenModes)
+        Log.info("screen \(display.prefix(8)): \(mode.rawValue)")
+        applyScreenModes()
+    }
+
+    /// From the config (launch or reload).
+    func loadScreenModes(_ modes: [String: ScreenMode]) {
+        screenModes = modes.filter { $0.value == .free }
+        applyScreenModes()
+    }
+
+    private func applyScreenModes() {
+        guard running else { return }
+        for key in trees.keys where isFree(key.display) {
+            for id in trees[key]?.windows ?? [] { windows[id] = nil; keyOf[id] = nil; fixedSize.remove(id); if focused == id { focused = nil } }
+            trees[key] = nil
+            needsApply.remove(key)
+        }
+        spaceChanged(screensChanged: false)   // a screen back to Tile adopts its windows
+    }
+
     private static func pointerScreen() -> ScreenInfo? {
         guard let primaryHeight = NSScreen.screens.first?.frame.height else { return nil }
         let p = NSEvent.mouseLocation
@@ -447,6 +498,9 @@ final class Manager {
     }
 
     // MARK: - Applying frames
+
+    /// After the config changed (the gap): every Space again; hidden ones when they show.
+    func retileAll() { for key in trees.keys { retile(key) } }
 
     /// Applies the tree's frames to its windows, each app on its own queue. Only for a Space that's showing.
     func retile(_ key: SpaceKey, treeChanged: Bool = true) {
