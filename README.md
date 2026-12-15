@@ -29,6 +29,10 @@ Open a window and it takes its place next to the others. Drag it somewhere else 
 shows. Switch Space and each one keeps its own layout. Kosmonavt is opinionated: it does a few things, picks
 sensible defaults, and stays out of the way.
 
+> **The name.** *Kosmonavt* (космонавт) is Russian for cosmonaut: a traveller through space. This one moves your
+> windows through macOS Spaces. Say it **kuhs-muh-NAHFT**, stress on the last syllable; the final "v" sounds like
+> an "f".
+
 ## Why Kosmonavt
 
 - **macOS Spaces are your workspaces.** No virtual desktops of its own, nothing new to learn. Mission Control,
