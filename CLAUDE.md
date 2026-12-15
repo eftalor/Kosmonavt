@@ -31,7 +31,7 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
   `_AXUIElementGetWindow`), `AppDelegate` (menu, pause, trust timer, applying the config), `DragController` (mouse
   drags and resizes, polled at 30 Hz only while one lasts; nothing retiles during a drag), `OverlayWindow` (drop
   preview, the Tile/Free label), `ConfigFile` (`~/.config/kosmonavt/config.toml`, never written by the app;
-  Tile/Free goes to `screens.toml`).
+  Tile/Free and ⌃⌥B go to the app-owned `state.toml`).
 - If windows snap back to other positions within a second, another window manager is running (Spaceman started
   at login once): `pgrep -lf -i spaceman`.
 

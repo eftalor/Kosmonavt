@@ -73,10 +73,22 @@ public struct Config: Sendable, Equatable {
         return c
     }
 
-    /// `screens.toml` as the app writes it (the app owns that file; it never writes config.toml).
-    public static func screensTable(_ screens: [String: ScreenMode]) -> String {
-        (["# Written by Kosmonavt: Tile or Free per screen (display ID). Change it with ⌃⌥T or the menu.", "[screens]"]
-            + screens.keys.sorted().map { "\"\($0)\" = \"\(screens[$0]!.rawValue)\"" }).joined(separator: "\n") + "\n"
+    /// `state.toml` as the app writes it: the app owns that file and never writes config.toml.
+    public static func stateText(screens: [String: ScreenMode], borderEnabled: Bool?) -> String {
+        var lines = ["# Written by Kosmonavt: Tile or Free per screen (⌃⌥T or the menu) and the border on/off (⌃⌥B)."]
+        if let b = borderEnabled { lines += ["[border]", "enabled = \(b)"] }
+        lines.append("[screens]")
+        lines += screens.keys.sorted().map { "\"\($0)\" = \"\(screens[$0]!.rawValue)\"" }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// `config` with what state.toml says: its screens, and the border on/off when it has one. Unreadable: unchanged.
+    public static func applyingState(_ text: String, to config: Config) -> Config {
+        guard let state = try? parse(text), let entries = try? TOMLLite.parse(text) else { return config }
+        var c = config
+        c.screens = state.screens
+        if entries.contains(where: { $0.path == "border.enabled" }) { c.border.enabled = state.border.enabled }
+        return c
     }
 
     public static let defaultFileText = """
@@ -101,7 +113,7 @@ public struct Config: Sendable, Equatable {
     [shortcuts]
     \(Action.allCases.map { "# \($0.configName) = \"\(Action.defaultText[$0]!)\"" }.joined(separator: "\n"))
 
-    # Tile or Free per screen is saved by Kosmonavt in screens.toml, next to this file (⌃⌥T or the menu).
+    # Tile/Free per screen (⌃⌥T) and the border on/off (⌃⌥B) are saved by Kosmonavt in state.toml, next to this file.
 
     """
 }

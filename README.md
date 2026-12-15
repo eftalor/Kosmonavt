@@ -56,7 +56,7 @@ screen gets back the size it had before it was first tiled. The choice is rememb
 `~/.config/kosmonavt/config.toml`, created with comments on first launch: the gap between windows, apps whose
 windows always float (by bundle ID), the focus border, and every shortcut (`move_left = "ctrl+alt+h"`). Use
 "Open Config" and "Reload Config" in the menu. A mistake keeps the last working settings and shows the line in the
-menu. Tile/Free is saved by Kosmonavt in `screens.toml` next to it.
+menu. Tile/Free and the border on/off are saved by Kosmonavt in `state.toml` next to it.
 
 ## Install
 

@@ -156,6 +156,12 @@ final class WindowTracker {
 
     init(onEvent: @escaping (TrackerEvent) -> Void) { self.onEvent = onEvent }
 
+    /// Asks app `pid` for its focused window and reports it as a `.focused` event.
+    func askFocus(_ pid: pid_t) {
+        guard let w = watchers[pid] else { return }
+        w.queue.async { if let win = w.focusedWindow() { w.send(.focused(win.id)) } }
+    }
+
     func appWatcher(_ pid: pid_t) -> AppWatcher? { watchers[pid] }
 
     /// Starts watching every regular app; reports all current windows once as `.existing`.
@@ -182,10 +188,7 @@ final class WindowTracker {
                                             queue: .main) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             let pid = app.processIdentifier
-            MainActor.assumeIsolated {
-                guard let w = self?.watchers[pid] else { return }
-                w.queue.async { if let win = w.focusedWindow() { w.send(.focused(win.id)) } }
-            }
+            MainActor.assumeIsolated { self?.askFocus(pid) }
         })
         for (name, hidden) in [(NSWorkspace.didHideApplicationNotification, true),
                                (NSWorkspace.didUnhideApplicationNotification, false)] {

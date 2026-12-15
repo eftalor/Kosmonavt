@@ -42,6 +42,7 @@ extension Manager {
         dragTimer = nil
         drag = nil
         overlay.hide()
+        updateBorder()
     }
 
     /// The retiles that waited for the drag: after the drop, so the dropped window doesn't visit its old tile first.

@@ -30,6 +30,10 @@ final class Manager {
     /// The last reason logged for a floating window, so each reason is logged once.
     private var floatNoted: [CGWindowID: String] = [:]
     private(set) var running = false
+    let border = Border()
+    /// From the config; ⌃⌥B flips `enabled` and reports it through `onBorderToggled` to be saved.
+    var borderStyle = Config().border { didSet { border.apply(borderStyle); updateBorder() } }
+    var onBorderToggled: ((Bool) -> Void)?
     /// The drag or resize in progress (DragController.swift), its 30 Hz timer, and the drop preview.
     var drag: DragState?
     var dragTimer: Timer?
@@ -63,6 +67,7 @@ final class Manager {
         endDrag()
         heldRetiles = []
         trees = [:]; windows = [:]; keyOf = [:]; fixedSize = []; needsApply = []; focused = nil; inFlight = []; floatNoted = [:]
+        updateBorder()
         if running {
             Log.info("managing")
             tracker.start()
@@ -77,6 +82,7 @@ final class Manager {
 
     private func handle(_ ev: TrackerEvent) {
         guard running else { return }
+        defer { updateBorder() }
         switch ev {
         case .existing(let all):
             // Adopt in on-screen order: left to right, then top to bottom.
@@ -85,6 +91,8 @@ final class Manager {
                 if let key = adopt(w, info, bundle, target: nil) { touched.insert(key) }
             }
             Log.info("adopted \(windows.count) windows on \(touched.count) screens")
+            // Nothing reports focus until it changes: ask the frontmost app, so the border shows at once.
+            if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier { tracker.askFocus(pid) }
             for key in touched { retile(key) }
         case .created(let w, let info, let bundle):
             Log.info("created \(w.id)")
@@ -109,7 +117,8 @@ final class Manager {
         case .appUnhidden:
             spaceChanged(screensChanged: false)   // reconcile adopts its windows again
         case .focused(let id):
-            if windows[id] != nil { focused = id }
+            // A floating or unmanaged window taking focus takes the border away too.
+            focused = windows[id] != nil ? id : nil
         case .moved(let id):
             windowChanged(id, resized: false)
         case .resized(let id):
@@ -119,6 +128,11 @@ final class Manager {
 
     private static func onScreenOrder(_ all: [(AXWindow, WindowInfo, String?)]) -> [(AXWindow, WindowInfo, String?)] {
         all.sorted { ($0.1.frame.minX, $0.1.frame.minY) < ($1.1.frame.minX, $1.1.frame.minY) }
+    }
+
+    static func pointerAX() -> CGPoint {
+        let m = NSEvent.mouseLocation
+        return CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
     }
 
     func screen(_ uuid: String) -> ScreenInfo? { Screens.current().first { $0.uuid == uuid } }
@@ -256,6 +270,7 @@ final class Manager {
         changed.formUnion(needsApply.intersection(showing))
         Log.info("spaces: showing \(showing.map(\.description).sorted()), changed \(changed.map(\.description).sorted())")
         for key in changed { retile(key) }
+        updateBorder()
     }
 
     // MARK: - Keyboard actions
@@ -269,7 +284,11 @@ final class Manager {
         case .toggleScreenMode:
             toggleScreenModeHere()
         case .toggleBorder:
-            Log.info("\(action.rawValue): comes in a later phase")
+            borderStyle.enabled.toggle()
+            onBorderToggled?(borderStyle.enabled)
+            if let s = Screens.current().first(where: { $0.frame.contains(Self.pointerAX()) }) {
+                OverlayWindow.flash(borderStyle.enabled ? "Border on" : "Border off", on: s.frame)
+            }
         case .moveLeft:
             moveFocused(action) { from, screens in Self.screen(toward: .left, of: from, in: screens) }
         case .moveRight:
@@ -560,5 +579,16 @@ final class Manager {
 
     nonisolated private static func close(_ a: CGSize, _ b: CGSize) -> Bool {
         abs(a.width - b.width) <= 1 && abs(a.height - b.height) <= 1
+    }
+
+    // MARK: - Focus border
+
+    /// Shows the border around the focused tiled window, or hides it: off, paused, dragging, nothing tiled focused,
+    /// or that window's Space not showing. Called after every window event, so it follows moves and resizes.
+    func updateBorder() {
+        guard running, borderStyle.enabled, drag == nil, let id = focused, windows[id] != nil, let key = keyOf[id],
+              Screens.current().contains(where: { currentKey(for: $0.uuid) == key }),
+              let frame = Private.bounds(of: id) else { border.hide(); return }
+        border.show(around: frame, window: id)
     }
 }

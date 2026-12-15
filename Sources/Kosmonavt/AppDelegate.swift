@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         configFile.load()
         applyConfig()
         manager.onScreenModesChanged = { [unowned self] modes in self.configFile.writeScreens(modes) }
+        manager.onBorderToggled = { [unowned self] on in self.configFile.writeBorder(on) }
         manager.update()
         trustTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             MainActor.assumeIsolated { self.recheckTrust() }
@@ -62,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let c = configFile.config
         manager.gap = c.gap
         manager.floatBundleIDs = Set(c.float)
+        manager.borderStyle = c.border
         manager.loadScreenModes(c.screens)
         let (keys, bad) = Action.bindings(from: c.shortcuts)
         badShortcuts = bad
@@ -70,6 +72,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openConfig() { configFile.open() }
+    @objc private func toggleBorderFromMenu() {
+        manager.borderStyle.enabled.toggle()
+        configFile.writeBorder(manager.borderStyle.enabled)
+    }
     @objc private func toggleScreenModeFromMenu(_ sender: NSMenuItem) {
         guard let uuid = sender.representedObject as? String else { return }
         manager.setScreenMode(manager.isFree(uuid) ? .tile : .free, for: uuid)
@@ -95,6 +101,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(item(paused ? "Resume" : "Pause", #selector(togglePause)))
         menu.addItem(.separator())
+        let borderItem = item("Focus Border", #selector(toggleBorderFromMenu))
+        borderItem.state = manager.borderStyle.enabled ? .on : .off
+        menu.addItem(borderItem)
         // One line per screen, its mode on the right ("VA249        Free"); clicking it switches.
         let font = NSFont.menuFont(ofSize: 0)
         let names = Screens.current().map { (s: $0, name: $0.name.isEmpty ? String($0.uuid.prefix(8)) : $0.name) }

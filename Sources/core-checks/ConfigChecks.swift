@@ -37,8 +37,15 @@ func configChecks() {
         checkEqual(KeyCombo.parse(Action.defaultText[a] ?? ""), Action.defaults[a], "default text matches default key: \(a.configName)")
     }
 
-    // screens.toml, written whole by the app.
-    checkEqual(parse(Config.screensTable(["A": .free, "B": .tile]))?.screens, ["A": .free, "B": .tile], "screens file round trip")
+    // state.toml, written whole by the app: Tile/Free per screen and the border on/off from ⌃⌥B.
+    let st = Config.applyingState(Config.stateText(screens: ["A": .free, "B": .tile], borderEnabled: false), to: Config())
+    checkEqual(st.screens, ["A": .free, "B": .tile], "state: screens round trip")
+    checkEqual(st.border.enabled, false, "state: border off round trip")
+    var offInConfig = Config(); offInConfig.border.enabled = false; offInConfig.border.width = 3
+    let kept = Config.applyingState(Config.stateText(screens: [:], borderEnabled: nil), to: offInConfig)
+    checkEqual(kept.border.enabled, false, "state without a border line keeps config.toml's")
+    checkEqual(kept.border.width, 3, "state never touches the border's look")
+    checkEqual(Config.applyingState("gap = [[", to: offInConfig).border.width, 3, "unreadable state: config unchanged")
     let b = Action.bindings(from: ["move_left": "ctrl+alt+h", "fly": "ctrl+x", "swap_up": "nonsense"])
     checkEqual(b.keys[.moveLeft], KeyCombo(keyCode: 4, modifiers: 4096 | 2048), "a shortcut from the config")
     checkEqual(b.keys[.swapUp], Action.defaults[.swapUp], "a bad entry keeps the default")
