@@ -22,12 +22,18 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
 
 - `KosmonavtCore` (pure, checked by `core-checks`): `LayoutTree` (split tree per Space: insert, remove, swap,
   resize, even splits, frames with gaps; areas too small for their tiles give no frames), `ScreenOrder` (screens
-  left to right, by direction), `Action` (hot-key actions and their default keys), `Geometry`.
+  left to right, by direction), `Action` (hot-key actions and their default keys), `Geometry`, `DropZones` (where
+  a dragged window lands), `Config` + `TOMLLite` (the settings file; shortcut strings; key collisions).
 - App: `Manager` (trees per `SpaceKey` = display UUID + Space ID, adoption, floating rules, reconcile after Space
   and screen changes, keyboard actions, retile), `WindowTracker` (an `AXObserver` and a serial queue per app; AX
   never runs on main; snapshots stop waiting for a hung app after 1 s), `SpaceWatcher`, `HotKeys` (Carbon
   `RegisterEventHotKey`, no event taps, so Kosmonavt can never block input), `Private` (CGS Space calls,
-  `_AXUIElementGetWindow`), `AppDelegate` (menu, pause, trust timer).
+  `_AXUIElementGetWindow`), `AppDelegate` (menu, pause, trust timer, applying the config), `DragController` (mouse
+  drags and resizes, polled at 30 Hz only while one lasts; nothing retiles during a drag), `OverlayWindow` (drop
+  preview, the Tile/Free label), `ConfigFile` (`~/.config/kosmonavt/config.toml`, never written by the app;
+  Tile/Free goes to `screens.toml`).
+- If windows snap back to other positions within a second, another window manager is running (Spaceman started
+  at login once): `pgrep -lf -i spaceman`.
 
 ## App icon
 
