@@ -33,3 +33,13 @@ func reviewFixChecks() {
     checkEqual(Geometry.shiftedInside(CGRect(x: 500, y: 38, width: 3000, height: 500), usable).minX, 0,
                "wider than the screen: pinned to its left edge")
 }
+
+/// Open and Save panels: another process draws over the app's window. Overlap ≥ half the larger one = the same panel.
+func filePanelChecks() {
+    // Measured on the dev Mac: TextEdit's Open panel window and the panel service's window over it.
+    let app = CGRect(x: 27, y: 44, width: 1866, height: 1014), service = CGRect(x: 8, y: 34, width: 1904, height: 1034)
+    check(Geometry.mostlyOverlap(app, service), "file panel: the service window over the app's panel")
+    check(!Geometry.mostlyOverlap(app, CGRect(x: 0, y: 580, width: 500, height: 500)), "file panel: a parked service window elsewhere")
+    check(!Geometry.mostlyOverlap(CGRect(x: 0, y: 0, width: 800, height: 600), CGRect(x: 700, y: 0, width: 800, height: 600)), "file panel: a neighbour touching the edge")
+    check(!Geometry.mostlyOverlap(.zero, .zero), "file panel: empty frames")
+}

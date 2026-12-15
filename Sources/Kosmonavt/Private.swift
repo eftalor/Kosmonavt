@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
@@ -78,5 +79,17 @@ enum Private {
         let arr = [NSNumber(value: id)] as CFArray
         guard let ids = CGSCopySpacesForWindows(CGSMainConnectionID(), 7, arr) as? [NSNumber] else { return [] }
         return ids.map(\.uint64Value)
+    }
+
+    /// Frames of the windows the Open and Save Panel Service shows on screen. An app's Open or Save panel is two
+    /// windows: the app's own and the service's, drawn over it. Resizing them breaks the panel.
+    static func filePanelFrames() -> [CGRect] {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+        return list.compactMap { w in
+            guard (w[kCGWindowLayer as String] as? Int) == 0, let pid = w[kCGWindowOwnerPID as String] as? pid_t,
+                  NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.appkit.xpc.openAndSavePanelService",
+                  let b = w[kCGWindowBounds as String] as? NSDictionary else { return nil }
+            return CGRect(dictionaryRepresentation: b)
+        }
     }
 }
