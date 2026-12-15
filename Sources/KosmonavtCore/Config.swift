@@ -82,7 +82,7 @@ public struct Config: Sendable, Equatable {
         if let start = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "[screens]" }) {
             var end = start + 1
             while end < lines.count, !lines[end].trimmingCharacters(in: .whitespaces).hasPrefix("[") { end += 1 }
-            lines.replaceSubrange(start..<end, with: table + (end < lines.count ? [""] : []))
+            lines.replaceSubrange(start..<end, with: table + [""])
             return lines.joined(separator: "\n")
         }
         return text + (text.hasSuffix("\n") || text.isEmpty ? "" : "\n") + "\n" + table.joined(separator: "\n") + "\n"

@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         manager = Manager { [unowned self] in self.active }
         configFile.load()
         applyConfig()
+        manager.onScreenModesChanged = { [unowned self] modes in self.configFile.writeScreens(modes) }
         manager.update()
         trustTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             MainActor.assumeIsolated { self.recheckTrust() }
@@ -60,12 +61,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let c = configFile.config
         manager.gap = c.gap
         manager.floatBundleIDs = Set(c.float)
+        manager.loadScreenModes(c.screens)
         let (keys, bad) = Action.bindings(from: c.shortcuts)
         for name in bad { Log.error("config: shortcut \(name) not understood; keeping the default") }
         HotKeys.register(keys) { [unowned self] action in self.hotKey(action) }
     }
 
     @objc private func openConfig() { configFile.open() }
+    @objc private func pickScreenMode(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? [String], pair.count == 2, let mode = ScreenMode(rawValue: pair[1]) else { return }
+        manager.setScreenMode(mode, for: pair[0])
+    }
     @objc private func reloadConfig() {
         guard configFile.load() else { return }
         applyConfig()
@@ -86,6 +92,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(.separator())
         }
         menu.addItem(item(paused ? "Resume" : "Pause", #selector(togglePause)))
+        menu.addItem(.separator())
+        // One entry per screen, with Tile / Free.
+        for s in Screens.current() {
+            let entry = NSMenuItem(title: s.name.isEmpty ? String(s.uuid.prefix(8)) : s.name, action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            for mode in [ScreenMode.tile, .free] {
+                let i = item(mode == .tile ? "Tile" : "Free", #selector(pickScreenMode(_:)))
+                i.representedObject = [s.uuid, mode.rawValue]
+                i.state = (manager.isFree(s.uuid) ? ScreenMode.free : .tile) == mode ? .on : .off
+                sub.addItem(i)
+            }
+            entry.submenu = sub
+            menu.addItem(entry)
+        }
         menu.addItem(.separator())
         if let e = configFile.error {
             let warn = NSMenuItem(title: "Config error, line \(e.line): \(e.message)", action: nil, keyEquivalent: "")

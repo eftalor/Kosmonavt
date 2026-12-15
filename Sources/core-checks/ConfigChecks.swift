@@ -45,6 +45,7 @@ func configChecks() {
     checkEqual(parse(written)?.border.width, 3, "tables after [screens] kept")
     checkEqual(parse(Config.replacingScreens(in: "gap = 4", with: ["A": .free]))?.screens, ["A": .free], "a [screens] table appended")
     checkEqual(parse(Config.replacingScreens(in: Config.defaultFileText, with: ["A": .free]))?.screens, ["A": .free], "into the default file")
+    check(Config.replacingScreens(in: Config.defaultFileText, with: ["A": .free]).hasSuffix("\"free\"\n"), "file still ends with a newline")
     let b = Action.bindings(from: ["move_left": "ctrl+alt+h", "fly": "ctrl+x", "swap_up": "nonsense"])
     checkEqual(b.keys[.moveLeft], KeyCombo(keyCode: 4, modifiers: 4096 | 2048), "a shortcut from the config")
     checkEqual(b.keys[.swapUp], Action.defaults[.swapUp], "a bad entry keeps the default")

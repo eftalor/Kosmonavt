@@ -72,7 +72,7 @@ extension Manager {
         let key = currentKey(for: screen.uuid)
         let tree = trees[key] ?? LayoutTree()
         let t = dropTarget(at: p, area: screen.usable, tiles: tree.frames(in: screen.usable, gap: gap),
-                           dragged: d.id, isFree: false)
+                           dragged: d.id, isFree: isFree(screen.uuid))
         d.target = (key, screen.usable, t)
         drag = d
         if let f = previewFrame(for: t, tree: tree, dragged: d.id, area: screen.usable, gap: gap) {
@@ -92,6 +92,7 @@ extension Manager {
             remove(d.id)
             return
         }
+        if let target = d.target, target.drop == .free { dropOnFree(d.id); return }
         guard let target = d.target, target.drop != .stay else {
             retile(d.source, treeChanged: false)                            // own spot, or nowhere to tile: back
             return
@@ -124,6 +125,20 @@ extension Manager {
             retile(source)
         }
         retile(key)
+    }
+
+    /// Dropped on a Free screen: it leaves the layout and gets back its size from before it was first tiled, its
+    /// top-left where it was dropped.
+    private func dropOnFree(_ id: CGWindowID) {
+        guard let w = windows[id], let queue = tracker.appWatcher(w.app)?.queue else { return }
+        let own = originalFrame[id]?.size
+        remove(id)
+        Log.info("drop \(id) on a Free screen")
+        guard let own else { return }
+        queue.async {
+            guard let now = w.frame() else { return }
+            w.setFrame(CGRect(origin: now.origin, size: own))
+        }
     }
 
     /// After the user resized a tiled window: the tree takes the new size, the others make room.
