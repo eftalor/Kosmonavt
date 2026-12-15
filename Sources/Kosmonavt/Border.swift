@@ -9,6 +9,8 @@ final class Border {
     private let outline = CAShapeLayer()
     private var shownFor: CGWindowID?
     private var style = Config().border
+    private var shownFrame: CGRect?
+    private var colorObserver: NSObjectProtocol?
 
     init() {
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -26,6 +28,11 @@ final class Border {
         outline.fillColor = nil
         root.addSublayer(outline)
         panel.contentView = v
+        // "accent" follows a new accent colour picked in System Settings.
+        colorObserver = NotificationCenter.default.addObserver(forName: NSColor.systemColorsDidChangeNotification,
+                                                               object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { guard let self else { return }; self.apply(self.style) }
+        }
     }
 
     func apply(_ s: BorderStyle) {
@@ -37,6 +44,8 @@ final class Border {
 
     /// Shows the border around window `id` whose frame is `ax` (Accessibility coordinates); fades in on a new window.
     func show(around ax: CGRect, window id: CGWindowID) {
+        guard id != shownFor || ax != shownFrame else { return }   // nothing moved: no work
+        shownFrame = ax
         place(around: ax)
         panel.order(.above, relativeTo: Int(id))
         if shownFor != id {
@@ -49,6 +58,7 @@ final class Border {
     func hide() {
         guard shownFor != nil else { return }
         shownFor = nil
+        shownFrame = nil
         panel.orderOut(nil)
     }
 

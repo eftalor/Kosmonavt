@@ -33,21 +33,29 @@ final class ConfigFile {
             return false
         }
         do {
-            var c = try Config.parse(text)
-            if let s = try? String(contentsOf: Self.stateURL, encoding: .utf8) {
-                c = Config.applyingState(s, to: c)
-                borderSaved = (try? TOMLLite.parse(s))?.contains { $0.path == "border.enabled" } == true ? c.border.enabled : nil
-            }
-            config = c
+            config = withState(try Config.parse(text))
             error = nil
             for k in config.unknownKeys { Log.info("config: unknown key \(k) (ignored)") }
             Log.info("config: loaded")
             return true
         } catch {
             self.error = error
+            config = withState(config)   // the saved screens and border still count with the last good config
             Log.error("config: line \(error.line): \(error.message); keeping the last good config")
             return false
         }
+    }
+
+    /// `c` with state.toml applied. `borderSaved` is set only from a state file that parses, so a broken
+    /// or deleted one never gets its value from config.toml.
+    private func withState(_ c: Config) -> Config {
+        guard let s = try? String(contentsOf: Self.stateURL, encoding: .utf8), (try? Config.parse(s)) != nil else {
+            borderSaved = nil
+            return c
+        }
+        let applied = Config.applyingState(s, to: c)
+        borderSaved = (try? TOMLLite.parse(s))?.contains { $0.path == "border.enabled" } == true ? applied.border.enabled : nil
+        return applied
     }
 
     func open() {

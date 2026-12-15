@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import KosmonavtCore
 
 extension Notification.Name {
@@ -72,6 +73,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openConfig() { configFile.open() }
+    @objc private func toggleOpenAtLogin() {
+        let app = SMAppService.mainApp
+        do {
+            if app.status == .enabled { try app.unregister() } else { try app.register() }
+            Log.info("open at login: \(app.status == .enabled ? "on" : "off")")
+        } catch {
+            Log.error("open at login: \(error.localizedDescription)")
+        }
+    }
+
     @objc private func toggleBorderFromMenu() {
         manager.borderStyle.enabled.toggle()
         configFile.writeBorder(manager.borderStyle.enabled)
@@ -101,6 +112,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(item(paused ? "Resume" : "Pause", #selector(togglePause)))
         menu.addItem(.separator())
+        let loginItem = item("Open at Login", #selector(toggleOpenAtLogin))
+        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         let borderItem = item("Focus Border", #selector(toggleBorderFromMenu))
         borderItem.state = manager.borderStyle.enabled ? .on : .off
         menu.addItem(borderItem)
@@ -131,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(warn)
         }
         menu.addItem(item("Open Config", #selector(openConfig)))
+        menu.addItem(loginItem)
         menu.addItem(item("Reload Config", #selector(reloadConfig)))
         menu.addItem(.separator())
         menu.addItem(item("Log windows", #selector(logWindows)))

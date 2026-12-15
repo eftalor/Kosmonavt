@@ -71,7 +71,7 @@ final class Manager {
         if running {
             Log.info("managing")
             tracker.start()
-            if spaceWatcher == nil { spaceWatcher = SpaceWatcher { [weak self] in self?.spaceChanged(screensChanged: $0) } }
+            if spaceWatcher == nil { spaceWatcher = SpaceWatcher(onSwitch: { [weak self] in self?.border.hide() }) { [weak self] in self?.spaceChanged(screensChanged: $0) } }
         } else {
             Log.info("not managing")
             tracker.stop()
@@ -283,18 +283,21 @@ final class Manager {
 
     /// Runs a keyboard action. `pauseAll` is handled by the app delegate before it gets here.
     func perform(_ action: Action) {
-        guard running else { Log.info("\(action.rawValue): not managing"); return }
+        if action == .toggleBorder { toggleBorder(); return }   // works while paused too, like the menu item
+        guard running else {
+            Log.info("\(action.rawValue): not managing")
+            if action == .toggleScreenMode, let s = Screens.current().first(where: { $0.frame.contains(Self.pointerAX()) }) {
+                OverlayWindow.flash("Paused", on: s.frame)
+            }
+            return
+        }
         switch action {
         case .pauseAll:
             break
         case .toggleScreenMode:
             toggleScreenModeHere()
         case .toggleBorder:
-            borderStyle.enabled.toggle()
-            onBorderToggled?(borderStyle.enabled)
-            if let s = Screens.current().first(where: { $0.frame.contains(Self.pointerAX()) }) {
-                OverlayWindow.flash(borderStyle.enabled ? "Border on" : "Border off", on: s.frame)
-            }
+            break
         case .moveLeft:
             moveFocused(action) { from, screens in Self.screen(toward: .left, of: from, in: screens) }
         case .moveRight:
@@ -512,6 +515,7 @@ final class Manager {
             trees[key] = nil
             needsApply.remove(key)
         }
+        updateBorder()
         spaceChanged(screensChanged: false)   // a screen back to Tile adopts its windows
     }
 
@@ -588,6 +592,14 @@ final class Manager {
     }
 
     // MARK: - Focus border
+
+    private func toggleBorder() {
+        borderStyle.enabled.toggle()
+        onBorderToggled?(borderStyle.enabled)
+        if let s = Screens.current().first(where: { $0.frame.contains(Self.pointerAX()) }) {
+            OverlayWindow.flash(borderStyle.enabled ? "Border on" : "Border off", on: s.frame)
+        }
+    }
 
     /// Shows the border around the focused tiled window, or hides it: off, paused, dragging, nothing tiled focused,
     /// or that window's Space not showing. Called after every window event, so it follows moves and resizes.
