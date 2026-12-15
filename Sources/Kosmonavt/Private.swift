@@ -64,6 +64,15 @@ enum Private {
         return !desc.isEmpty
     }
 
+    /// A window's bounds from the window server (top-left origin, like Accessibility), without asking its app.
+    static func bounds(of id: CGWindowID) -> CGRect? {
+        var value = UnsafeRawPointer(bitPattern: UInt(id))
+        guard value != nil, let arr = CFArrayCreate(nil, &value, 1, nil),
+              let desc = CGWindowListCreateDescriptionFromArray(arr) as? [[String: Any]],
+              let b = desc.first?[kCGWindowBounds as String] as? NSDictionary else { return nil }
+        return CGRect(dictionaryRepresentation: b)
+    }
+
     /// The Spaces a window is on (more than one for "all desktops" windows).
     static func spaces(ofWindow id: CGWindowID) -> [UInt64] {
         let arr = [NSNumber(value: id)] as CFArray

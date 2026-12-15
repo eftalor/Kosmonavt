@@ -7,4 +7,5 @@ func runAllChecks() {
     screenDirectionChecks()
     actionChecks()
     reviewFixChecks()
+    dropZoneChecks()
 }

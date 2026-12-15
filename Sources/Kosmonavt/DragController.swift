@@ -1,0 +1,144 @@
+import AppKit
+import KosmonavtCore
+
+/// A drag or resize of a managed window by the user, from the first `.moved`/`.resized` with the button down to
+/// the release. Polled at 30 Hz while it lasts (button, pointer, ⌥, Esc): nothing runs between drags.
+struct DragState {
+    let id: CGWindowID
+    let source: SpaceKey
+    var resizing: Bool
+    var cancelled = false
+    var target: (key: SpaceKey, area: CGRect, drop: DropTarget)?
+    let screens: [ScreenInfo]
+    let fullScreen: Set<String>
+}
+
+extension Manager {
+    /// From the tracker: a managed window moved or resized. Our own frame changes are ignored for a second.
+    func windowChanged(_ id: CGWindowID, resized: Bool) {
+        guard running, let source = keyOf[id] else { return }
+        if var d = drag {
+            if d.id == id, resized, !d.resizing { d.resizing = true; d.target = nil; drag = d; overlay.hide() }
+            return
+        }
+        guard NSEvent.pressedMouseButtons & 1 != 0 else { return }
+        if let until = selfMoved[id], until > Date() { return }
+        // Only the window the user holds: the pointer is on it (an app moving itself while the button is down
+        // elsewhere isn't a drag). A little slack for the resize handles outside the frame.
+        let m = NSEvent.mouseLocation
+        let p = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
+        guard let bounds = Private.bounds(of: id), bounds.insetBy(dx: -8, dy: -8).contains(p) else { return }
+        drag = DragState(id: id, source: source, resizing: resized, screens: Screens.current(),
+                         fullScreen: Private.fullScreenDisplays())
+        Log.info("\(resized ? "resize" : "drag") \(id) begins")
+        dragTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dragTick() }
+        }
+    }
+
+    /// Stops a drag without dropping (pause, or Kosmonavt stopping).
+    func endDrag() {
+        dragTimer?.invalidate()
+        dragTimer = nil
+        drag = nil
+        overlay.hide()
+    }
+
+    /// The retiles that waited for the drag: after the drop, so the dropped window doesn't visit its old tile first.
+    private func applyHeldRetiles() {
+        let held = heldRetiles
+        heldRetiles = []
+        for key in held { retile(key) }
+    }
+
+    private func dragTick() {
+        guard var d = drag else { endDrag(); return }
+        if !d.cancelled, CGEventSource.keyState(.combinedSessionState, key: 53) {   // Esc
+            d.cancelled = true
+            d.target = nil
+            drag = d
+            overlay.hide()
+            Log.info("drag \(d.id) cancelled")
+        }
+        if NSEvent.pressedMouseButtons & 1 == 0 { endDrag(); finish(d); applyHeldRetiles(); return }
+        guard !d.resizing, !d.cancelled else { return }
+        let m = NSEvent.mouseLocation
+        let p = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
+        guard !NSEvent.modifierFlags.contains(.option),
+              let screen = d.screens.first(where: { $0.frame.contains(p) }),
+              !d.fullScreen.contains(screen.uuid) else {
+            d.target = nil; drag = d; overlay.hide(); return
+        }
+        let key = currentKey(for: screen.uuid)
+        let tree = trees[key] ?? LayoutTree()
+        let t = dropTarget(at: p, area: screen.usable, tiles: tree.frames(in: screen.usable, gap: gap),
+                           dragged: d.id, isFree: false)
+        d.target = (key, screen.usable, t)
+        drag = d
+        if let f = previewFrame(for: t, tree: tree, dragged: d.id, area: screen.usable, gap: gap) {
+            overlay.show(frame: f)
+        } else {
+            overlay.hide()
+        }
+    }
+
+    private func finish(_ d: DragState) {
+        guard running, windows[d.id] != nil, keyOf[d.id] == d.source else { return }
+        if d.cancelled { retile(d.source, treeChanged: false); return }   // back to its tile
+        if d.resizing { finishResize(d.id); return }
+        if NSEvent.modifierFlags.contains(.option) {                       // ⌥ at release: float where dropped
+            userFloated.insert(d.id)
+            Log.info("drop \(d.id): float (⌥)")
+            remove(d.id)
+            return
+        }
+        guard let target = d.target, target.drop != .stay else {
+            retile(d.source, treeChanged: false)                            // own spot, or nowhere to tile: back
+            return
+        }
+        drop(d.id, from: d.source, to: target.key, area: target.area, target.drop)
+    }
+
+    private func drop(_ id: CGWindowID, from source: SpaceKey, to key: SpaceKey, area: CGRect, _ t: DropTarget) {
+        Log.info("drop \(id) on \(key): \(t)")
+        if key != source, case .swap(let other) = t, let sourceArea = screen(source.display)?.usable {
+            // Across screens the two windows trade places: each takes the other's spot in the other's tree.
+            trees[source]?.insert(other, splitting: id, side: nil, area: sourceArea)
+            trees[source]?.remove(id)
+            trees[key]?.insert(id, splitting: other, side: nil, area: area)
+            trees[key]?.remove(other)
+            keyOf[other] = source
+        } else {
+            if key != source {
+                trees[source]?.remove(id)
+                if trees[source]?.isEmpty == true { trees[source] = nil }
+            }
+            apply(t, to: &trees[key, default: LayoutTree()], dragged: id, area: area)
+        }
+        keyOf[id] = key
+        if key != source {
+            inFlight.insert(id)   // it changes display: reconcile leaves it alone until it has landed
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                MainActor.assumeIsolated { _ = self?.inFlight.remove(id) }
+            }
+            retile(source)
+        }
+        retile(key)
+    }
+
+    /// After the user resized a tiled window: the tree takes the new size, the others make room.
+    private func finishResize(_ id: CGWindowID) {
+        guard let w = windows[id], let queue = tracker.appWatcher(w.app)?.queue else { return }
+        queue.async {
+            let f = w.frame()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let f, let key = self.keyOf[id], let screen = self.screen(key.display) else { return }
+                    self.trees[key]?.resize(id, to: f, area: screen.usable, gap: self.gap)
+                    Log.info("resize \(id) on \(key)")
+                    self.retile(key)
+                }
+            }
+        }
+    }
+}

@@ -15,22 +15,30 @@ final class Manager {
     var floatBundleIDs: Set<String> = ["local.minideck", "com.apple.systempreferences", "com.apple.ActivityMonitor"]
     static let minSize = CGSize(width: 400, height: 300)
 
-    private(set) var trees: [SpaceKey: LayoutTree] = [:]
-    private var windows: [CGWindowID: AXWindow] = [:]       // managed windows
-    private var keyOf: [CGWindowID: SpaceKey] = [:]
+    var trees: [SpaceKey: LayoutTree] = [:]
+    var windows: [CGWindowID: AXWindow] = [:]       // managed windows
+    var keyOf: [CGWindowID: SpaceKey] = [:]
     private var fixedSize: Set<CGWindowID> = []              // refused their tile's size; not re-applied
     private var needsApply: Set<SpaceKey> = []               // changed while hidden; applied when shown
     private var focused: CGWindowID?
     /// Floated by hand (⌃⌥F): never tiled automatically. Kept across pause.
-    private var userFloated: Set<CGWindowID> = []
+    var userFloated: Set<CGWindowID> = []
     /// Each window's frame from before Kosmonavt first tiled it. Kept across pause.
     private var originalFrame: [CGWindowID: CGRect] = [:]
     /// Windows being moved between screens: reconcile leaves them alone until the move has landed.
-    private var inFlight: Set<CGWindowID> = []
+    var inFlight: Set<CGWindowID> = []
     /// The last reason logged for a floating window, so each reason is logged once.
     private var floatNoted: [CGWindowID: String] = [:]
-    private var running = false
-    private lazy var tracker = WindowTracker { [weak self] in self?.handle($0) }
+    private(set) var running = false
+    /// The drag or resize in progress (DragController.swift), its 30 Hz timer, and the drop preview.
+    var drag: DragState?
+    var dragTimer: Timer?
+    let overlay = OverlayWindow()
+    /// Windows we just moved ourselves: their move events aren't the user's drags.
+    var selfMoved: [CGWindowID: Date] = [:]
+    /// Spaces whose retile waited for the drag to end.
+    var heldRetiles: Set<SpaceKey> = []
+    lazy var tracker = WindowTracker { [weak self] in self?.handle($0) }
     private var spaceWatcher: SpaceWatcher?
     private let isActive: () -> Bool
 
@@ -48,6 +56,8 @@ final class Manager {
         let shouldRun = isActive()
         guard shouldRun != running else { return }
         running = shouldRun
+        endDrag()
+        heldRetiles = []
         trees = [:]; windows = [:]; keyOf = [:]; fixedSize = []; needsApply = []; focused = nil; inFlight = []; floatNoted = [:]
         if running {
             Log.info("managing")
@@ -96,8 +106,10 @@ final class Manager {
             spaceChanged(screensChanged: false)   // reconcile adopts its windows again
         case .focused(let id):
             if windows[id] != nil { focused = id }
-        case .moved, .resized:
-            break   // drag and resize handling comes in Phase 2
+        case .moved(let id):
+            windowChanged(id, resized: false)
+        case .resized(let id):
+            windowChanged(id, resized: true)
         }
     }
 
@@ -105,7 +117,7 @@ final class Manager {
         all.sorted { ($0.1.frame.minX, $0.1.frame.minY) < ($1.1.frame.minX, $1.1.frame.minY) }
     }
 
-    private func screen(_ uuid: String) -> ScreenInfo? { Screens.current().first { $0.uuid == uuid } }
+    func screen(_ uuid: String) -> ScreenInfo? { Screens.current().first { $0.uuid == uuid } }
 
     func currentKey(for screen: String) -> SpaceKey {
         SpaceKey(display: screen, space: Private.activeSpace(forDisplay: screen) ?? 0)
@@ -170,7 +182,7 @@ final class Manager {
         return true
     }
 
-    private func remove(_ id: CGWindowID, retileAfter: Bool = true) {
+    func remove(_ id: CGWindowID, retileAfter: Bool = true) {
         guard let key = keyOf.removeValue(forKey: id) else { return }
         windows[id] = nil
         fixedSize.remove(id)
@@ -439,6 +451,8 @@ final class Manager {
     /// Applies the tree's frames to its windows, each app on its own queue. Only for a Space that's showing.
     func retile(_ key: SpaceKey, treeChanged: Bool = true) {
         guard running, let tree = trees[key], let screen = screen(key.display) else { needsApply.remove(key); return }
+        // Nothing moves while the user drags or resizes (spec › Mouse): applied when the drag ends.
+        if drag != nil { heldRetiles.insert(key); return }
         guard Private.activeSpace(forDisplay: key.display) == key.space else { needsApply.insert(key); return }
         needsApply.remove(key)
         let usable = screen.usable
@@ -452,8 +466,15 @@ final class Manager {
             guard let queue = tracker.appWatcher(pid)?.queue else { continue }
             queue.async {
                 var refused: [CGWindowID] = []
+                var set: [CGWindowID] = []
+                defer {
+                    // Marked from here, after the frame change: its move events reach main after this mark.
+                    let ids = set
+                    if !ids.isEmpty { DispatchQueue.main.async { MainActor.assumeIsolated { self.markSelfMoved(ids) } } }
+                }
                 for (w, target) in items {
                     if let now = w.frame(), Self.close(now, target) { continue }
+                    set.append(w.id)
                     w.setFrame(target)
                     guard let after = w.frame(), !Self.close(after.size, target.size) else { continue }
                     // It keeps its own size; shifted, if need be, so it doesn't hang off its screen.
@@ -470,6 +491,13 @@ final class Manager {
                 }
             }
         }
+    }
+
+    /// Windows we just moved: their move events in the next 0.5 s aren't the user's drags.
+    private func markSelfMoved(_ ids: [CGWindowID]) {
+        let now = Date()
+        selfMoved = selfMoved.filter { $0.value > now }
+        for id in ids { selfMoved[id] = now.addingTimeInterval(0.5) }
     }
 
     nonisolated private static func close(_ a: CGRect, _ b: CGRect) -> Bool {
