@@ -17,19 +17,38 @@ final class SpaceWatcher {
         let nc = NotificationCenter.default
         observers.append((nc, nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil,
                                              queue: .main) { _ in MainActor.assumeIsolated { self.changed(screens: true) } }))
+        // While the screen is locked, apps list no windows and sleeping displays may report their Spaces gone:
+        // changes then wait for the unlock, which re-checks everything once apps answer again.
+        let dc = DistributedNotificationCenter.default()
+        observers.append((dc, dc.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil,
+                                             queue: .main) { _ in MainActor.assumeIsolated { self.unlocked() } }))
+    }
+
+    static func screenLocked() -> Bool {
+        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
+    private func unlocked() {
+        Log.info("screen unlocked: checking everything")
+        screensChanged = true
+        pending?.cancel()
+        let item = DispatchWorkItem { MainActor.assumeIsolated { self.fire() } }
+        pending = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: item)
+    }
+
+    private func fire() {
+        guard !Self.screenLocked() else { Log.info("screen locked: holding the Space/screen change"); return }
+        let screens = screensChanged
+        screensChanged = false
+        onChange(screens)
     }
 
     /// Several notifications arrive together (one per display); one call after they settle.
     private func changed(screens: Bool) {
         if screens { screensChanged = true }
         pending?.cancel()
-        let item = DispatchWorkItem {
-            MainActor.assumeIsolated {
-                let screens = self.screensChanged
-                self.screensChanged = false
-                self.onChange(screens)
-            }
-        }
+        let item = DispatchWorkItem { MainActor.assumeIsolated { self.fire() } }
         pending = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: item)
     }
