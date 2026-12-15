@@ -1,3 +1,5 @@
+import Foundation
+
 /// The little of TOML Kosmonavt's config needs: comments, `[table]` / `[a.b]` headers, and
 /// `key = "string" | number | true/false | ["strings"]`, with bare or quoted keys. One value per line.
 public enum TOMLValue: Sendable, Equatable { case string(String), number(Double), bool(Bool), strings([String]) }
@@ -12,6 +14,10 @@ public enum TOMLLite {
     public static func parse(_ text: String) throws(ConfigError) -> [TOMLEntry] {
         var out: [TOMLEntry] = []
         var table = ""
+        // Files from other editors: Windows line endings, a byte-order mark, TextEdit's smart quotes.
+        let text = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            .replacingOccurrences(of: "\u{FEFF}", with: "")
+            .replacingOccurrences(of: "\u{201C}", with: "\"").replacingOccurrences(of: "\u{201D}", with: "\"")
         for (i, raw) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
             let n = i + 1
             let line = stripComment(String(raw)).trimmingCharacters(in: .whitespaces)

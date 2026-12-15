@@ -37,17 +37,33 @@ func configChecks() {
         checkEqual(KeyCombo.parse(Action.defaultText[a] ?? ""), Action.defaults[a], "default text matches default key: \(a.configName)")
     }
 
-    // Writing screens back replaces only the [screens] table.
-    let file = "gap = 4\n[screens]\n\"OLD\" = \"free\"\n\n[border]\nwidth = 3\n"
-    let written = Config.replacingScreens(in: file, with: ["A": .free, "B": .tile])
-    checkEqual(parse(written)?.screens, ["A": .free, "B": .tile], "screens written back")
-    checkEqual(parse(written)?.gap, 4, "other settings kept")
-    checkEqual(parse(written)?.border.width, 3, "tables after [screens] kept")
-    checkEqual(parse(Config.replacingScreens(in: "gap = 4", with: ["A": .free]))?.screens, ["A": .free], "a [screens] table appended")
-    checkEqual(parse(Config.replacingScreens(in: Config.defaultFileText, with: ["A": .free]))?.screens, ["A": .free], "into the default file")
-    check(Config.replacingScreens(in: Config.defaultFileText, with: ["A": .free]).hasSuffix("\"free\"\n"), "file still ends with a newline")
+    // screens.toml, written whole by the app.
+    checkEqual(parse(Config.screensTable(["A": .free, "B": .tile]))?.screens, ["A": .free, "B": .tile], "screens file round trip")
     let b = Action.bindings(from: ["move_left": "ctrl+alt+h", "fly": "ctrl+x", "swap_up": "nonsense"])
     checkEqual(b.keys[.moveLeft], KeyCombo(keyCode: 4, modifiers: 4096 | 2048), "a shortcut from the config")
     checkEqual(b.keys[.swapUp], Action.defaults[.swapUp], "a bad entry keeps the default")
     checkEqual(b.bad, ["fly", "swap_up"], "bad entries listed")
+
+    // Phase 3 review.
+    checkEqual(parse("# hi\r\ngap = 12\r\n[border]\r\nwidth = 3\r\n")?.gap, 12, "CRLF line endings")
+    checkEqual(parse("float = [\u{201C}com.foo\u{201D}]")?.float, ["com.foo"], "curly quotes from TextEdit")
+    checkEqual(parse("[border]\ncolor = \u{201C}#FF9500\u{201D}")?.border.color, "#FF9500", "curly quotes in a string")
+    var gapLine: Int?
+    do { _ = try Config.parse("gap = -8") } catch { gapLine = error.line }
+    checkEqual(gapLine, 1, "a negative gap: error")
+    var bigGap: Int?
+    do { _ = try Config.parse("\ngap = 1e400") } catch { bigGap = error.line }
+    checkEqual(bigGap, 2, "a huge gap: error")
+    // Shortcut collisions: pause always keeps its key; a key set in the config wins over a default.
+    let clash = Action.bindings(from: ["move_left": "ctrl+alt+shift+t"])
+    checkEqual(clash.keys[.pauseAll], Action.defaults[.pauseAll], "pause keeps its key")
+    checkEqual(clash.keys[.moveLeft], Action.defaults[.moveLeft], "a shortcut taking pause's key is refused")
+    checkEqual(clash.bad, ["move_left"], "and reported")
+    let steal = Action.bindings(from: ["toggle_float": "ctrl+alt+t"])
+    checkEqual(steal.keys[.toggleFloat], KeyCombo(keyCode: 17, modifiers: 4096 | 2048), "the config's key wins")
+    checkEqual(steal.keys[.toggleScreenMode], nil, "the default it took is dropped")
+    checkEqual(steal.bad, ["toggle_screen_mode"], "and reported")
+    let twice = Action.bindings(from: ["swap_up": "ctrl+alt+k", "swap_down": "ctrl+alt+k"])
+    checkEqual(Set(twice.keys.values).count, twice.keys.count, "no key bound twice")
+    checkEqual(twice.bad, ["swap_up"], "of two config entries on one key, the later name is refused")
 }

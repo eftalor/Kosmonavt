@@ -7,6 +7,8 @@ import KosmonavtCore
 final class ConfigFile {
     static let url = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".config/kosmonavt/config.toml")
+    /// Tile/Free per screen: the only file the app writes, so the user's config.toml is never rewritten.
+    static let screensURL = url.deletingLastPathComponent().appendingPathComponent("screens.toml")
     private(set) var config = Config()
     private(set) var error: ConfigError?
 
@@ -25,11 +27,17 @@ final class ConfigFile {
             }
         }
         guard let text = try? String(contentsOf: Self.url, encoding: .utf8) else {
+            error = ConfigError(line: 0, message: "can't read config.toml (save it as UTF-8 text)")
             Log.error("config: can't read the file; keeping the last good config")
             return false
         }
         do {
-            config = try Config.parse(text)
+            var c = try Config.parse(text)
+            // screens.toml, when there is one, holds the screens (older configs kept them in config.toml).
+            if let s = try? String(contentsOf: Self.screensURL, encoding: .utf8), let parsed = try? Config.parse(s) {
+                c.screens = parsed.screens
+            }
+            config = c
             error = nil
             for k in config.unknownKeys { Log.info("config: unknown key \(k) (ignored)") }
             Log.info("config: loaded")
@@ -46,12 +54,11 @@ final class ConfigFile {
         NSWorkspace.shared.open([Self.url], withApplicationAt: textEdit, configuration: NSWorkspace.OpenConfiguration())
     }
 
-    /// Saves Tile/Free per screen: rewrites only the file's `[screens]` table.
+    /// Saves Tile/Free per screen to screens.toml (following a symlink, for dotfiles setups).
     func writeScreens(_ screens: [String: ScreenMode]) {
         config.screens = screens
-        let text = (try? String(contentsOf: Self.url, encoding: .utf8)) ?? Config.defaultFileText
         do {
-            try Config.replacingScreens(in: text, with: screens).write(to: Self.url, atomically: true, encoding: .utf8)
+            try Config.screensTable(screens).write(to: Self.screensURL.resolvingSymlinksInPath(), atomically: true, encoding: .utf8)
         } catch {
             Log.error("config: can't save the screens (\(error.localizedDescription))")
         }

@@ -9,6 +9,7 @@ extension Notification.Name {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     let configFile = ConfigFile()
+    private var badShortcuts: [String] = []
     private var trustTimer: Timer?
     private(set) var trusted = false
     private var manager: Manager!
@@ -63,7 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         manager.floatBundleIDs = Set(c.float)
         manager.loadScreenModes(c.screens)
         let (keys, bad) = Action.bindings(from: c.shortcuts)
-        for name in bad { Log.error("config: shortcut \(name) not understood; keeping the default") }
+        badShortcuts = bad
+        for name in bad { Log.error("config: shortcut \(name) not used (not understood, or its keys are taken)") }
         HotKeys.register(keys) { [unowned self] action in self.hotKey(action) }
     }
 
@@ -111,8 +113,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(i)
         }
         menu.addItem(.separator())
-        if let e = configFile.error {
-            let warn = NSMenuItem(title: "Config error, line \(e.line): \(e.message)", action: nil, keyEquivalent: "")
+        var warnings: [String] = []
+        if let e = configFile.error { warnings.append(e.line > 0 ? "Config error, line \(e.line): \(e.message)" : "Config error: \(e.message)") }
+        if !badShortcuts.isEmpty { warnings.append("Shortcuts not used: \(badShortcuts.joined(separator: ", "))") }
+        for w in warnings {
+            let warn = NSMenuItem(title: w, action: nil, keyEquivalent: "")
             warn.isEnabled = false
             menu.addItem(warn)
         }

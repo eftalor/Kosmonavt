@@ -43,7 +43,10 @@ public struct Config: Sendable, Equatable {
                 return s
             }
             switch e.path {
-            case "gap": c.gap = try number()
+            case "gap":
+                let g = try number()
+                guard g >= 0, g <= 100 else { throw ConfigError(line: e.line, message: "gap is 0 to 100 points") }
+                c.gap = g
             case "float":
                 guard case .strings(let a) = e.value else { throw ConfigError(line: e.line, message: "float needs [\"bundle.id\", ...]") }
                 c.float = a
@@ -70,22 +73,10 @@ public struct Config: Sendable, Equatable {
         return c
     }
 
-    /// The `[screens]` table as the app writes it back (it replaces only this table in the file).
+    /// `screens.toml` as the app writes it (the app owns that file; it never writes config.toml).
     public static func screensTable(_ screens: [String: ScreenMode]) -> String {
-        (["[screens]"] + screens.keys.sorted().map { "\"\($0)\" = \"\(screens[$0]!.rawValue)\"" }).joined(separator: "\n")
-    }
-
-    /// `text` with its `[screens]` table (to the next table or the end) replaced by `screens`, or appended.
-    public static func replacingScreens(in text: String, with screens: [String: ScreenMode]) -> String {
-        var lines = text.components(separatedBy: "\n")
-        let table = screensTable(screens).components(separatedBy: "\n")
-        if let start = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "[screens]" }) {
-            var end = start + 1
-            while end < lines.count, !lines[end].trimmingCharacters(in: .whitespaces).hasPrefix("[") { end += 1 }
-            lines.replaceSubrange(start..<end, with: table + [""])
-            return lines.joined(separator: "\n")
-        }
-        return text + (text.hasSuffix("\n") || text.isEmpty ? "" : "\n") + "\n" + table.joined(separator: "\n") + "\n"
+        (["# Written by Kosmonavt: Tile or Free per screen (display ID). Change it with ⌃⌥T or the menu.", "[screens]"]
+            + screens.keys.sorted().map { "\"\($0)\" = \"\(screens[$0]!.rawValue)\"" }).joined(separator: "\n") + "\n"
     }
 
     public static let defaultFileText = """
@@ -110,8 +101,7 @@ public struct Config: Sendable, Equatable {
     [shortcuts]
     \(Action.allCases.map { "# \($0.configName) = \"\(Action.defaultText[$0]!)\"" }.joined(separator: "\n"))
 
-    # Tile or Free per screen, by display ID. Written by Kosmonavt when you switch a screen with ⌃⌥T.
-    [screens]
+    # Tile or Free per screen is saved by Kosmonavt in screens.toml, next to this file (⌃⌥T or the menu).
 
     """
 }
@@ -177,13 +167,25 @@ extension Action {
         .toggleBorder: "ctrl+alt+b", .toggleFloat: "ctrl+alt+f", .evenSplits: "ctrl+alt+=",
     ]
 
-    /// The keys to register: the defaults, with the config's valid entries on top. Bad entries come back in `bad`.
+    /// The keys to register: the defaults, with the config's valid entries on top, no key bound twice. Pause always
+    /// keeps its key (the emergency stop); a key set in the config wins over a default, which is then dropped; of
+    /// two config entries on one key, the first by name wins. Everything refused or dropped comes back in `bad`.
     public static func bindings(from shortcuts: [String: String]) -> (keys: [Action: KeyCombo], bad: [String]) {
-        var keys = defaults
         var bad: [String] = []
-        for (name, text) in shortcuts {
-            guard let a = Action(configName: name), let combo = KeyCombo.parse(text) else { bad.append(name); continue }
-            keys[a] = combo
+        var explicit: [Action: KeyCombo] = [:]
+        // pause_all first, so its key is known before the others claim theirs.
+        let names = shortcuts.keys.sorted { ($0 == "pause_all" ? 0 : 1, $0) < ($1 == "pause_all" ? 0 : 1, $1) }
+        for name in names {
+            guard let a = Action(configName: name), let combo = KeyCombo.parse(shortcuts[name]!) else { bad.append(name); continue }
+            let pauseKey = explicit[.pauseAll] ?? defaults[.pauseAll]
+            if a != .pauseAll, combo == pauseKey { bad.append(name); continue }
+            if explicit.values.contains(combo) { bad.append(name); continue }
+            explicit[a] = combo
+        }
+        var keys = defaults.merging(explicit) { $1 }
+        for (a, combo) in defaults where explicit[a] == nil && explicit.contains(where: { $0.key != a && $0.value == combo }) {
+            keys[a] = nil
+            bad.append(a.configName)
         }
         return (keys, bad.sorted())
     }

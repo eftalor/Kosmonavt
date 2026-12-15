@@ -134,10 +134,14 @@ extension Manager {
         let own = originalFrame[id]?.size
         remove(id)
         Log.info("drop \(id) on a Free screen")
-        guard let own else { return }
+        let m = NSEvent.mouseLocation
+        let p = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
+        guard let own, let usable = Screens.current().first(where: { $0.frame.contains(p) })?.usable else { return }
+        // Its own size, but no bigger than this screen, and kept on it.
+        let size = CGSize(width: min(own.width, usable.width), height: min(own.height, usable.height))
         queue.async {
             guard let now = w.frame() else { return }
-            w.setFrame(CGRect(origin: now.origin, size: own))
+            w.setFrame(Geometry.shiftedInside(CGRect(origin: now.origin, size: size), usable))
         }
     }
 
