@@ -21,6 +21,8 @@ final class Manager {
     private var fixedSize: Set<CGWindowID> = []              // refused their tile's size; not re-applied
     private var needsApply: Set<SpaceKey> = []               // changed while hidden; applied when shown
     private var focused: CGWindowID?
+    /// The frontmost app's focused window, tiled or floating: the one the border follows.
+    private var front: CGWindowID?
     /// Floated by hand (⌃⌥F): never tiled automatically. Kept across pause.
     var userFloated: Set<CGWindowID> = []
     /// Each window's frame from before Kosmonavt first tiled it. Kept across pause.
@@ -66,7 +68,7 @@ final class Manager {
         running = shouldRun
         endDrag()
         heldRetiles = []
-        trees = [:]; windows = [:]; keyOf = [:]; fixedSize = []; needsApply = []; focused = nil; inFlight = []; floatNoted = [:]
+        trees = [:]; windows = [:]; keyOf = [:]; fixedSize = []; needsApply = []; focused = nil; front = nil; inFlight = []; floatNoted = [:]
         updateBorder()
         if running {
             Log.info("managing")
@@ -103,12 +105,13 @@ final class Manager {
             }
             if let k = adopt(w, info, bundle, target: target) {
                 // New windows take focus before we hear they exist, but only in the app you're using.
-                if Self.isFrontmost(w.app) { focused = w.id }
+                if Self.isFrontmost(w.app) { focused = w.id; front = w.id }
                 retile(k)
             }
         case .destroyed(let id):
             remove(id)
             userFloated.remove(id); originalFrame[id] = nil; floatNoted[id] = nil
+            if front == id { front = nil }
         case .minimized(let id):
             remove(id)
         case .appTerminated(let pid):
@@ -120,6 +123,7 @@ final class Manager {
         case .focused(let id, let pid):
             // Only the app you're using moves the focus; a floating window or none at all takes the border away.
             guard Self.isFrontmost(pid) else { return }
+            front = id
             focused = id.flatMap { windows[$0] != nil ? $0 : nil }
         case .moved(let id):
             windowChanged(id, resized: false)
@@ -172,7 +176,7 @@ final class Manager {
         return nil
     }
 
-    private func noteFloat(_ id: CGWindowID, _ why: String) {
+    func noteFloat(_ id: CGWindowID, _ why: String) {
         guard floatNoted[id] != why else { return }
         floatNoted[id] = why
         Log.info("float \(id): \(why)")
@@ -452,6 +456,7 @@ final class Manager {
                 guard !self.isFree(key.display) else { Log.info("tile \(w.id) by hand: its screen is Free"); return }
                 self.userFloated.remove(w.id)
                 self.place(w, info, in: key, target: nil)
+                self.focused = w.id
                 self.retile(key)
             }
         }
@@ -601,12 +606,25 @@ final class Manager {
         }
     }
 
-    /// Shows the border around the focused tiled window, or hides it: off, paused, dragging, nothing tiled focused,
-    /// or that window's Space not showing. Called after every window event, so it follows moves and resizes.
+    /// Shows the border around the focused window, or hides it: off, paused, dragging, no window focused, or that
+    /// window's Space not showing. Tiled: solid. Floating because Kosmonavt or you chose so (⌃⌥F, ⌥-drop, the float
+    /// list, small, fixed size): `[border] float` (dashed by default). Dialogs, sheets and windows on Free screens get
+    /// none. Called after every window event, so it follows moves and resizes.
     func updateBorder() {
-        guard running, borderStyle.enabled, drag == nil, let id = focused, windows[id] != nil, let key = keyOf[id],
-              Screens.current().contains(where: { currentKey(for: $0.uuid) == key }),
-              let frame = Private.bounds(of: id) else { border.hide(); return }
-        border.show(around: frame, window: id)
+        guard running, borderStyle.enabled, drag == nil, let id = front else { border.hide(); return }
+        let showing = Set(Screens.current().compactMap { currentKey(for: $0.uuid) })
+        if windows[id] != nil {
+            guard let key = keyOf[id], showing.contains(key), let frame = Private.bounds(of: id) else { border.hide(); return }
+            border.show(around: frame, window: id)
+        } else if borderStyle.float != .off, let why = floatNoted[id], Self.floatsByChoice.contains(why),
+                  !Set(Private.spaces(ofWindow: id)).isDisjoint(with: showing.map(\.space)),
+                  let frame = Private.bounds(of: id) {
+            border.show(around: frame, window: id, dashed: borderStyle.float == .dashed)
+        } else {
+            border.hide()
+        }
     }
+
+    /// Float reasons that mean "a real window Kosmonavt chose not to tile" (see `floatReason`).
+    private static let floatsByChoice: Set<String> = ["not resizable", "floated by hand", "on the float list", "small"]
 }

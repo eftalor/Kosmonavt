@@ -90,6 +90,7 @@ extension Manager {
             userFloated.insert(d.id)
             Log.info("drop \(d.id): float (⌥)")
             remove(d.id)
+            noteFloat(d.id, "floated by hand")
             return
         }
         if let target = d.target, target.drop == .free { dropOnFree(d.id); return }

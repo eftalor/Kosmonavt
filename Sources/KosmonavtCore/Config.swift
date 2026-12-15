@@ -3,14 +3,19 @@ import Foundation
 
 public enum ScreenMode: String, Sendable, Equatable { case tile, free }
 
+/// How the focused floating window is outlined.
+public enum FloatBorder: String, Sendable, Equatable { case dashed, solid, off }
+
 public struct BorderStyle: Sendable, Equatable {
     public var enabled: Bool
     public var color: String      // "accent" or "#RRGGBB"
     public var width: CGFloat
     public var opacity: CGFloat
     public var radius: CGFloat
-    public init(enabled: Bool, color: String, width: CGFloat, opacity: CGFloat, radius: CGFloat) {
+    public var float: FloatBorder
+    public init(enabled: Bool, color: String, width: CGFloat, opacity: CGFloat, radius: CGFloat, float: FloatBorder = .dashed) {
         self.enabled = enabled; self.color = color; self.width = width; self.opacity = opacity; self.radius = radius
+        self.float = float
     }
 }
 
@@ -63,6 +68,11 @@ public struct Config: Sendable, Equatable {
             case "border.width": c.border.width = try ranged(0.5, 12, "border width is 0.5 to 12 points")
             case "border.opacity": c.border.opacity = try ranged(0, 1, "border opacity is 0 to 1")
             case "border.radius": c.border.radius = try ranged(0, 40, "border radius is 0 to 40 points")
+            case "border.float":
+                guard let f = FloatBorder(rawValue: try string()) else {
+                    throw ConfigError(line: e.line, message: "border float is \"dashed\", \"solid\" or \"off\"")
+                }
+                c.border.float = f
             default:
                 if e.path.hasPrefix("shortcuts.") {
                     c.shortcuts[String(e.path.dropFirst("shortcuts.".count))] = try string()
@@ -113,6 +123,7 @@ public struct Config: Sendable, Equatable {
     width = 2
     opacity = 0.7
     radius = 12
+    float = "dashed"    # the focused floating window: "dashed", "solid" or "off"
 
     # Shortcuts: uncomment a line to change it. Modifiers ctrl, alt (opt), shift, cmd; keys a-z, 0-9,
     # left, right, up, down, =, -, space, return, tab, escape.

@@ -8,11 +8,12 @@ An opinionated tiling window manager for macOS, built for one person first.
 - Windows tile automatically (split layout): a new window splits the focused tile.
 - The mouse is first-class: drag a window onto another and it lands where the preview shows.
 - Move windows between screens with the mouse or the keyboard; the target screen re-tiles.
-- A subtle outline in your accent colour shows which window has focus.
+- A subtle outline in your accent colour shows which window has focus: solid on a tiled window, dashed on a floating
+  one.
 - Small windows, dialogs and fixed-size apps float. One key pauses everything.
 - One app, no extra tools, works out of the box.
 
-Status: early (0.4.1). The menu of Spaces and windows comes in a later version. See `docs/superpowers/specs/` for the design.
+Status: early (0.4.2). The menu of Spaces and windows comes in a later version. See `docs/superpowers/specs/` for the design.
 
 ## Mouse
 
@@ -55,7 +56,7 @@ screen gets back the size it had before it was first tiled. The choice is rememb
 ## Settings
 
 `~/.config/kosmonavt/config.toml`, created with comments on first launch: the gap between windows, apps whose
-windows always float (by bundle ID), the focus border (`color = "accent"` or `"#FF9500"`, width, opacity, corner radius), and every shortcut (`move_left = "ctrl+alt+h"`). Use
+windows always float (by bundle ID), the focus border (`color = "accent"` or `"#FF9500"`, width, opacity, corner radius, `float = "dashed"`, `"solid"` or `"off"` for floating windows), and every shortcut (`move_left = "ctrl+alt+h"`). Use
 "Open Config" and "Reload Config" in the menu. A mistake keeps the last working settings and shows the line in the
 menu. Tile/Free and the border on/off are saved by Kosmonavt in `state.toml` next to it.
 

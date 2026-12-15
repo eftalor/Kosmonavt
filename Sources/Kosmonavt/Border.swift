@@ -1,8 +1,9 @@
 import AppKit
 import KosmonavtCore
 
-/// The focus border: a click-through rounded outline just outside the focused tiled window, ordered right above it
-/// (so windows in front of it also cover its border). Event-driven: it moves only when the window does.
+/// The focus border: a click-through rounded outline just outside the focused window, solid on a tiled one and
+/// dashed (by default) on a floating one, ordered right above it (so windows in front of it also cover its border).
+/// Event-driven: it moves only when the window does.
 @MainActor
 final class Border {
     private let panel: NSPanel
@@ -10,6 +11,7 @@ final class Border {
     private var shownFor: CGWindowID?
     private var style = Config().border
     private var shownFrame: CGRect?
+    private var shownDashed = false
     private var colorObserver: NSObjectProtocol?
 
     init() {
@@ -39,13 +41,15 @@ final class Border {
         style = s
         outline.strokeColor = Self.color(s.color).withAlphaComponent(min(max(s.opacity, 0), 1)).cgColor
         outline.lineWidth = min(max(s.width, 0.5), 12)
+        setDash()
         if let id = shownFor, let f = Private.bounds(of: id) { place(around: f) }
     }
 
     /// Shows the border around window `id` whose frame is `ax` (Accessibility coordinates); fades in on a new window.
-    func show(around ax: CGRect, window id: CGWindowID) {
-        guard id != shownFor || ax != shownFrame else { return }   // nothing moved: no work
+    func show(around ax: CGRect, window id: CGWindowID, dashed: Bool = false) {
+        guard id != shownFor || ax != shownFrame || dashed != shownDashed else { return }   // nothing changed: no work
         shownFrame = ax
+        if dashed != shownDashed { shownDashed = dashed; setDash() }
         place(around: ax)
         panel.order(.above, relativeTo: Int(id))
         if shownFor != id {
@@ -63,6 +67,12 @@ final class Border {
     }
 
     var window: CGWindowID? { shownFor }
+
+    /// Dashes 3 widths long with 2-width gaps (6 and 4 points at the default width), or a solid line.
+    private func setDash() {
+        let w = outline.lineWidth
+        outline.lineDashPattern = shownDashed ? [NSNumber(value: Double(w * 3)), NSNumber(value: Double(w * 2))] : nil
+    }
 
     private func place(around ax: CGRect) {
         let w = outline.lineWidth
