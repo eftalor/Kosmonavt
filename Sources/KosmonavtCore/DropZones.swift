@@ -10,8 +10,10 @@ public func dropTarget(at p: CGPoint, area: CGRect, tiles: [WindowKey: CGRect], 
     if isFree { return .free }
     let others = tiles.filter { $0.key != dragged }
     if others.isEmpty { return .fill }
-    let edges: [(Side, CGFloat)] = [(.left, p.x - area.minX), (.right, area.maxX - p.x),
-                                    (.top, p.y - area.minY), (.bottom, area.maxY - p.y)]
+    // The top side needs the pointer pushed into the menu bar (or against it): a window is held by its title bar,
+    // which is always within the band of the top edge.
+    if p.y <= area.minY + 2 { return .screenEdge(.top) }
+    let edges: [(Side, CGFloat)] = [(.left, p.x - area.minX), (.right, area.maxX - p.x), (.bottom, area.maxY - p.y)]
     if let near = edges.filter({ $0.1 < edgeBand }).min(by: { $0.1 < $1.1 }) { return .screenEdge(near.0) }
     if let own = tiles[dragged], own.contains(p) { return .stay }
     // Inside a tile, or else the nearest tile, judged at the nearest point of it.

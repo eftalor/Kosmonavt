@@ -23,6 +23,11 @@ extension Manager {
         }
         guard NSEvent.pressedMouseButtons & 1 != 0 else { return }
         if let until = selfMoved[id], until > Date() { return }
+        // Only the window the user holds: the pointer is on it (an app moving itself while the button is down
+        // elsewhere isn't a drag). A little slack for the resize handles outside the frame.
+        let m = NSEvent.mouseLocation
+        let p = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
+        guard let bounds = Private.bounds(of: id), bounds.insetBy(dx: -8, dy: -8).contains(p) else { return }
         drag = DragState(id: id, source: source, resizing: resized, screens: Screens.current(),
                          fullScreen: Private.fullScreenDisplays())
         Log.info("\(resized ? "resize" : "drag") \(id) begins")
@@ -39,6 +44,13 @@ extension Manager {
         overlay.hide()
     }
 
+    /// The retiles that waited for the drag: after the drop, so the dropped window doesn't visit its old tile first.
+    private func applyHeldRetiles() {
+        let held = heldRetiles
+        heldRetiles = []
+        for key in held { retile(key) }
+    }
+
     private func dragTick() {
         guard var d = drag else { endDrag(); return }
         if !d.cancelled, CGEventSource.keyState(.combinedSessionState, key: 53) {   // Esc
@@ -48,7 +60,7 @@ extension Manager {
             overlay.hide()
             Log.info("drag \(d.id) cancelled")
         }
-        if NSEvent.pressedMouseButtons & 1 == 0 { endDrag(); finish(d); return }
+        if NSEvent.pressedMouseButtons & 1 == 0 { endDrag(); finish(d); applyHeldRetiles(); return }
         guard !d.resizing, !d.cancelled else { return }
         let m = NSEvent.mouseLocation
         let p = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)

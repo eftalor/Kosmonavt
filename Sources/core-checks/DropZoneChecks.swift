@@ -12,7 +12,10 @@ func dropZoneChecks() {
     checkEqual(at(520, 300), .split(2, .left), "left band of a tile: split left")
     checkEqual(at(750, 560), .split(2, .bottom), "bottom band of a tile: split bottom")
     checkEqual(at(990, 300), .screenEdge(.right), "near the screen edge: that whole side")
-    checkEqual(at(500, 10), .screenEdge(.top), "near the top edge: top side")
+    // The top side needs the pointer pushed into the menu bar: a title bar is always near the top edge.
+    checkEqual(at(500, -4), .screenEdge(.top), "pointer in the menu bar: top side")
+    checkEqual(at(750, 20), .split(2, .top), "a title bar's height below the top: not the screen side")
+    checkEqual(at(250, 20, dragged: 1), .stay, "nudged by its title bar: stays")
     checkEqual(at(500, 300, [:]), .fill, "empty screen: fill")
     checkEqual(at(500, 300, [3: t1]), .fill, "only the dragged window: fill")
     checkEqual(at(750, 300, isFree: true), .free, "Free screen: free")
