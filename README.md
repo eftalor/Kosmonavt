@@ -13,7 +13,7 @@ An opinionated tiling window manager for macOS, built for one person first.
 - Small windows, dialogs and fixed-size apps float. One key pauses everything.
 - One app, no extra tools, works out of the box.
 
-Status: early (0.4.2). The menu of Spaces and windows comes in a later version. See `docs/superpowers/specs/` for the design.
+Status: early (0.4.3). The menu of Spaces and windows comes in a later version. See `docs/superpowers/specs/` for the design.
 
 ## Mouse
 
