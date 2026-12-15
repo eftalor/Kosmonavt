@@ -448,6 +448,9 @@ final class Manager {
 
     // MARK: - Applying frames
 
+    /// After the config changed (the gap): every Space again; hidden ones when they show.
+    func retileAll() { for key in trees.keys { retile(key) } }
+
     /// Applies the tree's frames to its windows, each app on its own queue. Only for a Space that's showing.
     func retile(_ key: SpaceKey, treeChanged: Bool = true) {
         guard running, let tree = trees[key], let screen = screen(key.display) else { needsApply.remove(key); return }

@@ -8,6 +8,7 @@ extension Notification.Name {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
+    let configFile = ConfigFile()
     private var trustTimer: Timer?
     private(set) var trusted = false
     private var manager: Manager!
@@ -36,8 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Log.info("trusted=\(trusted) separateSpaces=\(Permissions.separateSpaces())")
         if !trusted { Permissions.prompt() }
         manager = Manager { [unowned self] in self.active }
+        configFile.load()
+        applyConfig()
         manager.update()
-        HotKeys.register(Action.defaults) { [unowned self] action in self.hotKey(action) }
         trustTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             MainActor.assumeIsolated { self.recheckTrust() }
         }
@@ -53,6 +55,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func logWindows() { Debug.logWindows() }
 
+    /// Gap, float list and shortcuts from the config; a bad shortcut keeps its default.
+    private func applyConfig() {
+        let c = configFile.config
+        manager.gap = c.gap
+        manager.floatBundleIDs = Set(c.float)
+        let (keys, bad) = Action.bindings(from: c.shortcuts)
+        for name in bad { Log.error("config: shortcut \(name) not understood; keeping the default") }
+        HotKeys.register(keys) { [unowned self] action in self.hotKey(action) }
+    }
+
+    @objc private func openConfig() { configFile.open() }
+    @objc private func reloadConfig() {
+        guard configFile.load() else { return }
+        applyConfig()
+        manager.retileAll()
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         if !trusted {
@@ -67,6 +86,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(.separator())
         }
         menu.addItem(item(paused ? "Resume" : "Pause", #selector(togglePause)))
+        menu.addItem(.separator())
+        if let e = configFile.error {
+            let warn = NSMenuItem(title: "Config error, line \(e.line): \(e.message)", action: nil, keyEquivalent: "")
+            warn.isEnabled = false
+            menu.addItem(warn)
+        }
+        menu.addItem(item("Open Config", #selector(openConfig)))
+        menu.addItem(item("Reload Config", #selector(reloadConfig)))
         menu.addItem(.separator())
         menu.addItem(item("Log windows", #selector(logWindows)))
         menu.addItem(item("About Kosmonavt", #selector(about)))
