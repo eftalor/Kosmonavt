@@ -68,9 +68,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openConfig() { configFile.open() }
-    @objc private func pickScreenMode(_ sender: NSMenuItem) {
-        guard let pair = sender.representedObject as? [String], pair.count == 2, let mode = ScreenMode(rawValue: pair[1]) else { return }
-        manager.setScreenMode(mode, for: pair[0])
+    @objc private func toggleScreenModeFromMenu(_ sender: NSMenuItem) {
+        guard let uuid = sender.representedObject as? String else { return }
+        manager.setScreenMode(manager.isFree(uuid) ? .tile : .free, for: uuid)
     }
     @objc private func reloadConfig() {
         guard configFile.load() else { return }
@@ -93,18 +93,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(item(paused ? "Resume" : "Pause", #selector(togglePause)))
         menu.addItem(.separator())
-        // One entry per screen, with Tile / Free.
-        for s in Screens.current() {
-            let entry = NSMenuItem(title: s.name.isEmpty ? String(s.uuid.prefix(8)) : s.name, action: nil, keyEquivalent: "")
-            let sub = NSMenu()
-            for mode in [ScreenMode.tile, .free] {
-                let i = item(mode == .tile ? "Tile" : "Free", #selector(pickScreenMode(_:)))
-                i.representedObject = [s.uuid, mode.rawValue]
-                i.state = (manager.isFree(s.uuid) ? ScreenMode.free : .tile) == mode ? .on : .off
-                sub.addItem(i)
-            }
-            entry.submenu = sub
-            menu.addItem(entry)
+        // One line per screen, its mode on the right ("VA249        Free"); clicking it switches.
+        let font = NSFont.menuFont(ofSize: 0)
+        let names = Screens.current().map { (s: $0, name: $0.name.isEmpty ? String($0.uuid.prefix(8)) : $0.name) }
+        let widest = names.map { ($0.name as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        let tabs = NSMutableParagraphStyle()
+        tabs.tabStops = [NSTextTab(textAlignment: .right, location: widest + 70)]
+        for (s, name) in names {
+            let free = manager.isFree(s.uuid)
+            let title = NSMutableAttributedString(string: name + "\t", attributes: [.font: font, .paragraphStyle: tabs])
+            title.append(NSAttributedString(string: free ? "Free" : "Tile", attributes: [
+                .font: font, .paragraphStyle: tabs, .foregroundColor: NSColor.secondaryLabelColor]))
+            let i = item(name, #selector(toggleScreenModeFromMenu(_:)))
+            i.attributedTitle = title
+            i.representedObject = s.uuid
+            i.toolTip = free ? "Free: Kosmonavt leaves this screen alone. Click to tile it." : "Tile: windows tile. Click to leave this screen Free."
+            menu.addItem(i)
         }
         menu.addItem(.separator())
         if let e = configFile.error {
