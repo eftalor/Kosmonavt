@@ -23,6 +23,7 @@ final class Manager {
     private var focused: CGWindowID?
     /// The frontmost app's focused window, tiled or floating: the one the border follows.
     private var front: CGWindowID?
+    private var frontApp: pid_t?
     /// While a floating window moves, its border waits until it has been still for `settleDelay` (it can't keep up).
     private var settling: DispatchWorkItem?
     private static let settleDelay = 0.25
@@ -108,7 +109,7 @@ final class Manager {
             }
             if let k = adopt(w, info, bundle, target: target) {
                 // New windows take focus before we hear they exist, but only in the app you're using.
-                if Self.isFrontmost(w.app) { focused = w.id; front = w.id }
+                if Self.isFrontmost(w.app) { focused = w.id; front = w.id; frontApp = w.app }
                 retile(k)
                 // The panel service's window can show up a moment after an Open or Save panel: look again.
                 for delay in [0.3, 1.0] {
@@ -123,16 +124,19 @@ final class Manager {
             if front == id { front = nil }
         case .minimized(let id):
             remove(id)
+            if front == id { front = nil }
         case .appTerminated(let pid):
             removeAll(ofApp: pid)
+            if frontApp == pid { front = nil }
         case .appHidden(let pid):
             removeAll(ofApp: pid)
+            if frontApp == pid { front = nil }
         case .appUnhidden:
             spaceChanged(screensChanged: false)   // reconcile adopts its windows again
         case .focused(let id, let pid):
             // Only the app you're using moves the focus; a floating window or none at all takes the border away.
             guard Self.isFrontmost(pid) else { return }
-            front = id
+            front = id; frontApp = pid
             focused = id.flatMap { windows[$0] != nil ? $0 : nil }
         case .moved(let id):
             floatMoved(id)
@@ -650,10 +654,13 @@ final class Manager {
         if windows[id] != nil {
             guard let key = keyOf[id], showing.contains(key), let frame = Private.bounds(of: id) else { border.hide(); return }
             border.show(around: frame, window: id)
-        } else if borderStyle.float != .off, let why = floatNoted[id], Self.floatsByChoice.contains(why),
+        } else if let frame = Private.bounds(of: id),
                   !Set(Private.spaces(ofWindow: id)).isDisjoint(with: showing.map(\.space)),
-                  let frame = Private.bounds(of: id) {
-            border.show(around: frame, window: id, dashed: borderStyle.float == .dashed)
+                  case let look = borderStyle.forFloating(
+                      reason: floatNoted[id],
+                      onFreeScreen: Screens.containing(frame, in: Screens.current()).map { isFree($0.uuid) } ?? false),
+                  look != .none {
+            border.show(around: frame, window: id, dashed: look == .dashed)
         } else {
             border.hide()
         }
@@ -669,7 +676,4 @@ final class Manager {
         settling = item
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay, execute: item)
     }
-
-    /// Float reasons that mean "a real window Kosmonavt chose not to tile" (see `floatReason`).
-    private static let floatsByChoice: Set<String> = ["not resizable", "floated by hand", "on the float list", "small"]
 }

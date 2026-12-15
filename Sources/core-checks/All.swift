@@ -10,4 +10,5 @@ func runAllChecks() {
     dropZoneChecks()
     configChecks()
     filePanelChecks()
+    floatBorderChecks()
 }

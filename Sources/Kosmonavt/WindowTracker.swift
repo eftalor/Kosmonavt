@@ -53,13 +53,16 @@ final class AppWatcher: @unchecked Sendable {
     func start() -> [(AXWindow, WindowInfo, String?)] { tryStart() ?? [] }
 
     /// Starts watching; nil when the app isn't ready for Accessibility yet (just launched), so the caller retries.
-    func tryStart() -> [(AXWindow, WindowInfo, String?)]? {
+    /// `lastTry`: an app that still refuses the window-created notification is managed anyway (its windows tile;
+    /// new ones are found at the next Space switch or focus change), as before retries existed.
+    func tryStart(lastTry: Bool = false) -> [(AXWindow, WindowInfo, String?)]? {
         guard !stopped, observer == nil else { return [] }   // stopped before a delayed start ran
         var obs: AXObserver?
         guard AXObserverCreate(pid, axCallback, &obs) == .success, let obs else { return nil }
         let me = Unmanaged.passUnretained(self).toOpaque()
-        guard AXObserverAddNotification(obs, appElement, kAXWindowCreatedNotification as CFString, me) == .success else {
-            return nil
+        if AXObserverAddNotification(obs, appElement, kAXWindowCreatedNotification as CFString, me) != .success {
+            guard lastTry else { return nil }
+            Log.error("app \(pid): no window-created notifications; its new windows are found later")
         }
         observer = obs
         AXObserverAddNotification(obs, appElement, kAXFocusedWindowChangedNotification as CFString, me)
@@ -252,7 +255,7 @@ final class WindowTracker {
     private nonisolated func begin(_ w: AppWatcher, pid: pid_t, attempt: Int) {
         let delays = [0.5, 1, 2, 4, 8]
         w.queue.asyncAfter(deadline: .now() + delays[attempt]) {
-            guard let found = w.tryStart() else {
+            guard let found = w.tryStart(lastTry: attempt + 1 == delays.count) else {
                 if attempt + 1 < delays.count { self.begin(w, pid: pid, attempt: attempt + 1) }
                 else { Log.error("app \(pid): Accessibility never answered; its windows aren't managed") }
                 return
