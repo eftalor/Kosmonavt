@@ -13,6 +13,7 @@
   <a href="https://github.com/eftalor/Kosmonavt/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/eftalor/Kosmonavt?label=release"></a>
   <img alt="macOS 26 or later" src="https://img.shields.io/badge/macOS-26%2B-blue">
   <img alt="Written in Swift" src="https://img.shields.io/badge/Swift-native-orange">
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-green"></a>
 </p>
 
 <p align="center">
@@ -171,3 +172,7 @@ Early (0.5), and used every day. A menu of Spaces and windows comes in a later v
 Needs the Command Line Tools (no Xcode). Run `scripts/make-cert.sh` once to make a local signing identity, so the
 permission survives rebuilds. Then run `./build.sh --install`. `swift run core-checks` runs the checks, and
 `scripts/release.sh X.Y "notes"` builds on the Mac and publishes a release.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
