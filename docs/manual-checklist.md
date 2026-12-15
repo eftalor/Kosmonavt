@@ -14,7 +14,11 @@ changes how windows are tracked. "Expect" is what a person should see. Tick a li
 | [ ] | Word (or another app with a minimum window size) | Keeps its own size at its tile's corner; no endless re-tiling; nothing pushed off-screen |
 | [ ] | Minimise a tiled window, then bring it back from the Dock | The others close the gap; it tiles again on return |
 | [ ] | Hide an app (⌘H), then show it again | Its windows leave and come back to tiles |
-| [ ] | Click the desktop, or a floating window (MiniDeck) | The border goes away |
+| [ ] | Click the desktop | The border goes away |
+| [ ] | Click a floating window (MiniDeck, or one floated with ⌃⌥F) | A dashed border; it hides while the window moves and comes back when it stops |
+| [ ] | Open and Save panels (⌘O in TextEdit, Save in any app) | Keep their own size; no stray glass rectangle |
+| [ ] | ⌃⌥Return on a tiled window, then again | It fills its screen over the others, then goes back to its tile |
+| [ ] | Drag windows onto each other several times | Every drop lands where the preview showed, on the first try |
 | [ ] | A typo in config.toml, then Reload Config | "Config error, line N" in the menu; the last working settings stay |
 
 ## Spaces and screens
@@ -27,6 +31,7 @@ changes how windows are tracked. "Expect" is what a person should see. Tick a li
 | [ ] | Full screen a window (green button), then leave full screen | Others close the gap; on return it tiles again |
 | [ ] | Plug in or unplug a display while running | Windows from a removed display tile on the one they land on; no crash |
 | [ ] | Switch a screen to Free and back (⌃⌥T) | Free: nothing moves there. Tile: its windows tile again |
+| [ ] | Move a window to another screen (⌃⌥← / ⌃⌥→), then type | It fills its new tile fully; the typing goes into it |
 
 ## The Mac itself
 

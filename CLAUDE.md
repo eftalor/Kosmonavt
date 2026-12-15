@@ -21,14 +21,18 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
 ## Code map
 
 - `KosmonavtCore` (pure, checked by `core-checks`): `LayoutTree` (split tree per Space: insert, remove, swap,
-  resize, even splits, frames with gaps; areas too small for their tiles give no frames), `ScreenOrder` (screens
-  left to right, by direction), `Action` (hot-key actions and their default keys), `Geometry`, `DropZones` (where
-  a dragged window lands), `Config` + `TOMLLite` (the settings file; shortcut strings; key collisions).
+  resize, even splits, frames with gaps, a zoomed window's frame; areas too small for their tiles give no frames),
+  `ScreenOrder` (screens left to right, by direction), `Action` (13 hot-key actions and their default keys),
+  `Geometry`, `DropZones` (where a dragged window lands), `FilePanel` (which listed windows are an Open/Save
+  panel's), `Config` + `TOMLLite` (the settings file; shortcut strings; key collisions; border style).
 - App: `Manager` (trees per `SpaceKey` = display UUID + Space ID, adoption, floating rules, reconcile after Space
-  and screen changes, keyboard actions, retile), `WindowTracker` (an `AXObserver` and a serial queue per app; AX
+  and screen changes, keyboard actions, zoom per Space (⌃⌥Return; ⌃⌥F is Float and stays so, the user's call),
+  retile, the focus border), `Screens` (cached until the screens change), `Border` (solid on tiled, dashed on
+  floating, hidden while a floating window moves), `Log` (one open handle; moved aside past 2 MB at launch), `WindowTracker` (an `AXObserver` and a serial queue per app; AX
   never runs on main; snapshots stop waiting for a hung app after 1 s), `SpaceWatcher`, `HotKeys` (Carbon
   `RegisterEventHotKey`, no event taps, so Kosmonavt can never block input), `Private` (CGS Space calls,
-  `_AXUIElementGetWindow`), `AppDelegate` (menu, pause, trust timer, applying the config), `DragController` (mouse
+  `_AXUIElementGetWindow`), `AppDelegate` (menu, pause, Accessibility trust from the system's notification plus a 10 s timer, applying the
+  config), `DragController` (mouse
   drags and resizes, polled at 30 Hz only while one lasts; nothing retiles during a drag), `OverlayWindow` (drop
   preview, the Tile/Free label), `ConfigFile` (`~/.config/kosmonavt/config.toml`, never written by the app;
   Tile/Free and ⌃⌥B go to the app-owned `state.toml`).
@@ -46,8 +50,8 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
   windows blur into a smudge there. `scripts/make-icon.swift` puts the ink on Apple's icon plate (824 px of 1024,
   continuous corners) and thickens lines at small sizes; macOS then shows it without the grey legacy tile.
 - `docs/logo.png` (480 px, with wordmark) heads the README.
-- Menu bar icon: `MenuBarIcon.swift` draws the helmet in lines (shell, visor facing left with a tiled split in it,
-  ear disc, collar, star) as an 18 pt template image; dimmed (`appearsDisabled`) while paused. Status items aren't
+- Menu bar icon: `MenuBarIcon.swift` draws two closed outlines traced from `art/helmet.png` (the shell, 57 points,
+  and the visor, 22 points; no windows inside, the user's choice) as an 18 pt template image; dimmed (`appearsDisabled`) while paused. Status items aren't
   in CGWindowList on macOS 27, so check changes by rendering the image enlarged, not by capturing the menu bar.
 
 ## Signing (why it matters)
@@ -94,5 +98,8 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
 - Never act on windows you didn't create: no `close every window`. Close test windows one by one, by identity.
 - Send a shortcut only after checking the intended app is frontmost (the user may be typing elsewhere).
 - Status menu from System Events: `menu bar item 1 of menu bar 1` of process "Kosmonavt" (there is no menu bar 2).
+- Shortcuts from System Events work: `key code 124 using {control down, option down}` (⌃⌥→), after the front-app
+  check. TextEdit launched fresh may open its Open panel as its first window (a good panel test); File › New gives
+  a plain document. Quit TextEdit afterwards if it wasn't running before.
 - Space and screen state is in the log (`spaces: showing [...] changed [...]`); window IDs and owners come from
   `CGWindowListCopyWindowInfo` (owner name and bounds only).
