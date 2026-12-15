@@ -609,11 +609,14 @@ final class Manager {
                     set.append(w.id)
                     w.setFrame(target)
                     guard var after = w.frame(), !Self.close(after.size, target.size) else { continue }
-                    // Some apps take the new size a moment later (an animation): ask once more and look again
-                    // before deciding it keeps its own size.
-                    w.setFrame(target)
-                    usleep(100_000)
-                    if let again = w.frame() { after = again }
+                    // Some apps take the new size a moment later (an animation), and a window that just changed
+                    // screens may still be held to the old screen's height: ask again, waiting a little longer
+                    // each time, before deciding it keeps its own size.
+                    for wait: useconds_t in [100_000, 200_000, 300_000] where !Self.close(after.size, target.size) {
+                        w.setFrame(target)
+                        usleep(wait)
+                        if let again = w.frame() { after = again }
+                    }
                     if Self.close(after.size, target.size) { continue }
                     // It keeps its own size; shifted, if need be, so it doesn't hang off its screen.
                     refused.append(w.id)

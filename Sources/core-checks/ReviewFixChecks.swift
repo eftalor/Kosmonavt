@@ -43,3 +43,17 @@ func filePanelChecks() {
     check(!Geometry.mostlyOverlap(CGRect(x: 0, y: 0, width: 800, height: 600), CGRect(x: 700, y: 0, width: 800, height: 600)), "file panel: a neighbour touching the edge")
     check(!Geometry.mostlyOverlap(.zero, .zero), "file panel: empty frames")
 }
+
+func filePanelWindowChecks() {
+    // Measured on the dev Mac (macOS 27.3): the service's window over TextEdit's Open panel is listed as off screen,
+    // next to 64x64 parked ones of the same service.
+    let panel = CGRect(x: -2666, y: 528, width: 948, height: 513)
+    let list: [FilePanel.ListedWindow] = [
+        .init(pid: 21082, layer: 0, frame: panel),                                        // off screen, still the panel
+        .init(pid: 21082, layer: 0, frame: CGRect(x: 0, y: 580, width: 64, height: 64)),   // parked
+        .init(pid: 999, layer: 0, frame: CGRect(x: 0, y: 0, width: 800, height: 600)),      // another app
+        .init(pid: 21082, layer: 3, frame: CGRect(x: 0, y: 0, width: 800, height: 600)),    // not a normal window
+    ]
+    checkEqual(FilePanel.frames(list, service: [837, 21082]), [panel], "file panel: the service's real windows, on screen or not")
+    checkEqual(FilePanel.frames(list, service: []), [], "file panel: no service running")
+}
