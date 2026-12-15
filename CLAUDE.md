@@ -70,6 +70,11 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
 - A screen showing a full-screen app can't take a tiled window (it would land on that screen's hidden desktop):
   moves skip or refuse it, and Finder opens new windows on such a hidden desktop.
 - **While the screen is locked, apps report no windows**: Kosmonavt adopts 0. Not a bug; test while unlocked.
+- **Some apps take a new size late** (an animation): read back at once, the old size made Kosmonavt mark windows
+  `fixed size` after drops and resizes, and it stopped tiling them. `retile` now sets the frame again and waits
+  0.1 s before deciding a window keeps its own size.
+- **Open and Save panels are two windows** (the app's and the Open and Save Panel Service's, drawn over it). Tiling
+  one breaks it (a stray glass rectangle). `isFilePanel` floats a window the service's window mostly overlaps.
 - New windows have an empty Space list for a moment, and their focus event arrives before they are known.
 
 ## Testing by hand (the user's Macs are in use)
