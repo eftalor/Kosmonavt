@@ -93,3 +93,16 @@ func configChecks() {
     }
     checkEqual(parse("[border]\nwidth = 3\nopacity = 0.5\nradius = 0")?.border.width, 3, "sane border values pass")
 }
+
+/// Which border a focused floating window gets (phase 5 review: none on Free screens).
+func floatBorderChecks() {
+    let dashed = Config().border
+    var solid = dashed; solid.float = .solid
+    var off = dashed; off.float = .off
+    checkEqual(dashed.forFloating(reason: "small", onFreeScreen: false), .dashed, "float border: small window, dashed")
+    checkEqual(dashed.forFloating(reason: "on the float list", onFreeScreen: true), BorderLook.none, "float border: none on a Free screen")
+    checkEqual(dashed.forFloating(reason: "not a standard window", onFreeScreen: false), BorderLook.none, "float border: none on a dialog")
+    checkEqual(dashed.forFloating(reason: nil, onFreeScreen: false), BorderLook.none, "float border: none when not seen")
+    checkEqual(solid.forFloating(reason: "floated by hand", onFreeScreen: false), .solid, "float border: solid when set")
+    checkEqual(off.forFloating(reason: "floated by hand", onFreeScreen: false), BorderLook.none, "float border: none when off")
+}

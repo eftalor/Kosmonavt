@@ -19,6 +19,25 @@ public struct BorderStyle: Sendable, Equatable {
     }
 }
 
+/// What the border looks like around a window.
+public enum BorderLook: Sendable, Equatable { case none, solid, dashed }
+
+extension BorderStyle {
+    /// Float reasons that mean "a real window Kosmonavt chose not to tile" (the app's `floatReason` words).
+    public static let floatsByChoice: Set<String> = ["not resizable", "floated by hand", "on the float list", "small"]
+
+    /// The border a focused floating window gets: per `float`, only for windows floating by choice, never on a
+    /// Free screen (Kosmonavt leaves those alone).
+    public func forFloating(reason: String?, onFreeScreen: Bool) -> BorderLook {
+        guard let reason, Self.floatsByChoice.contains(reason), !onFreeScreen else { return .none }
+        switch float {
+        case .dashed: return .dashed
+        case .solid: return .solid
+        case .off: return .none
+        }
+    }
+}
+
 public struct ConfigError: Error, Equatable, Sendable {
     public let line: Int
     public let message: String
