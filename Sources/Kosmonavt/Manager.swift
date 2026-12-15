@@ -23,6 +23,9 @@ final class Manager {
     private var focused: CGWindowID?
     /// The frontmost app's focused window, tiled or floating: the one the border follows.
     private var front: CGWindowID?
+    /// While a floating window moves, its border waits until it has been still for `settleDelay` (it can't keep up).
+    private var settling: DispatchWorkItem?
+    private static let settleDelay = 0.25
     /// Floated by hand (⌃⌥F): never tiled automatically. Kept across pause.
     var userFloated: Set<CGWindowID> = []
     /// Each window's frame from before Kosmonavt first tiled it. Kept across pause.
@@ -126,8 +129,10 @@ final class Manager {
             front = id
             focused = id.flatMap { windows[$0] != nil ? $0 : nil }
         case .moved(let id):
+            floatMoved(id)
             windowChanged(id, resized: false)
         case .resized(let id):
+            floatMoved(id)
             windowChanged(id, resized: true)
         }
     }
@@ -611,7 +616,7 @@ final class Manager {
     /// list, small, fixed size): `[border] float` (dashed by default). Dialogs, sheets and windows on Free screens get
     /// none. Called after every window event, so it follows moves and resizes.
     func updateBorder() {
-        guard running, borderStyle.enabled, drag == nil, let id = front else { border.hide(); return }
+        guard running, borderStyle.enabled, drag == nil, settling == nil, let id = front else { border.hide(); return }
         let showing = Set(Screens.current().compactMap { currentKey(for: $0.uuid) })
         if windows[id] != nil {
             guard let key = keyOf[id], showing.contains(key), let frame = Private.bounds(of: id) else { border.hide(); return }
@@ -623,6 +628,17 @@ final class Manager {
         } else {
             border.hide()
         }
+    }
+
+    /// The focused floating window moved or resized: hide its border until it settles.
+    private func floatMoved(_ id: CGWindowID) {
+        guard id == front, windows[id] == nil, border.window == id || settling != nil else { return }
+        settling?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.settling = nil; self?.updateBorder() }
+        }
+        settling = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay, execute: item)
     }
 
     /// Float reasons that mean "a real window Kosmonavt chose not to tile" (see `floatReason`).
