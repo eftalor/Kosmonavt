@@ -5,7 +5,7 @@
 <h1 align="center">Kosmonavt</h1>
 
 <p align="center">
-  <b>A tiling window manager for macOS that works with the Mac you already know.</b><br>
+  <b>A dynamic tiling window manager for macOS that works with the Mac you already know.</b><br>
   Your own Spaces. Your mouse. No setup.
 </p>
 
@@ -37,7 +37,8 @@ sensible defaults, and stays out of the way.
 
 - **macOS Spaces are your workspaces.** No virtual desktops of its own, nothing new to learn. Mission Control,
   swipes and full screen work as before, and each Space keeps its own layout.
-- **Tiles by itself.** A new window splits the focused tile. Close one and the others close the gap.
+- **Dynamic tiling.** No layouts to pick or keys to press: a new window splits the focused tile, and when one
+  closes the others close the gap.
 - **The mouse is first-class.** Drag a window onto another and a preview shows where it will land: swap, split,
   half a screen or a whole one. Resize by an edge and the neighbours make room.
 - **Several screens, one move.** Send a window to another screen with a key or a drag; that screen re-tiles.
@@ -53,7 +54,7 @@ sensible defaults, and stays out of the way.
 |-----------------------|--------------------|-----------------|-----------------------|-------------------|
 | Workspaces            | macOS Spaces       | its own         | macOS Spaces          | macOS Spaces      |
 | Arranging by mouse    | drag with preview  | basic           | basic                 | basic             |
-| Layout                | automatic splits   | i3-style tree   | BSP                   | xmonad-style sets |
+| Layout                | dynamic splits     | i3-style tree   | BSP                   | xmonad-style sets |
 | To get started        | nothing            | a config file   | config + hotkey tool  | preferences       |
 | SIP turned off        | never              | never           | for some features     | never             |
 
