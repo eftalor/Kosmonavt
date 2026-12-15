@@ -6,12 +6,29 @@ An opinionated tiling window manager for macOS, built for one person first.
 
 - macOS Spaces are the workspaces: Kosmonavt adds none of its own. Each desktop keeps its own layout.
 - Windows tile automatically (split layout): a new window splits the focused tile.
-- Move windows between screens with the keyboard; the target screen re-tiles.
+- The mouse is first-class: drag a window onto another and it lands where the preview shows.
+- Move windows between screens with the mouse or the keyboard; the target screen re-tiles.
 - Small windows, dialogs and fixed-size apps float. One key pauses everything.
 - One app, no extra tools, works out of the box.
 
-Status: early (0.1, keyboard only). Dragging windows with the mouse, the focus border and the menu of Spaces and
-windows come in later versions. See `docs/superpowers/specs/` for the design.
+Status: early (0.2). The settings file, Tile/Free per screen, the focus border and the menu of Spaces and windows
+come in later versions. See `docs/superpowers/specs/` for the design.
+
+## Mouse
+
+Drag a tiled window: a translucent preview shows where it will land.
+
+| Drop it… | What happens |
+|---|---|
+| on the middle of another window | the two swap places |
+| near one side of another window | that window halves; yours takes that side |
+| near the left, right or bottom edge of a screen | it takes that whole side of the screen |
+| with the pointer pushed into the menu bar | it takes the top half of the screen |
+| on an empty screen | it fills the screen |
+| back on its own spot | nothing changes |
+
+Hold ⌥ when you let go to float it where you dropped it. Esc during a drag puts it back. Resize a tiled window
+by an edge or by the divider between two windows: the others make room when you let go.
 
 ## Shortcuts
 
