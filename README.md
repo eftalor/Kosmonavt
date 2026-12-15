@@ -12,7 +12,7 @@ An opinionated tiling window manager for macOS, built for one person first.
 - Small windows, dialogs and fixed-size apps float. One key pauses everything.
 - One app, no extra tools, works out of the box.
 
-Status: early (0.4). The menu of Spaces and windows comes in a later version. See `docs/superpowers/specs/` for the design.
+Status: early (0.4.1). The menu of Spaces and windows comes in a later version. See `docs/superpowers/specs/` for the design.
 
 ## Mouse
 
@@ -58,6 +58,8 @@ screen gets back the size it had before it was first tiled. The choice is rememb
 windows always float (by bundle ID), the focus border (`color = "accent"` or `"#FF9500"`, width, opacity, corner radius), and every shortcut (`move_left = "ctrl+alt+h"`). Use
 "Open Config" and "Reload Config" in the menu. A mistake keeps the last working settings and shows the line in the
 menu. Tile/Free and the border on/off are saved by Kosmonavt in `state.toml` next to it.
+
+To start Kosmonavt when you log in, tick "Open at Login" in the menu.
 
 ## Install
 
