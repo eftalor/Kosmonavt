@@ -41,8 +41,11 @@ final class OverlayWindow {
         shown = r
     }
 
+    private static var current: NSPanel?
+
     /// A short label ("Tile" / "Free") in the middle of a screen (`screenAX` in Accessibility coordinates), 0.8 s.
     static func flash(_ text: String, on screenAX: CGRect) {
+        current?.orderOut(nil)   // a quick second press replaces the label instead of stacking on it
         let label = NSTextField(labelWithString: text)
         label.font = .systemFont(ofSize: 28, weight: .semibold)
         label.textColor = .white
@@ -66,8 +69,11 @@ final class OverlayWindow {
         box.addSubview(label)
         panel.contentView = box
         panel.orderFrontRegardless()
+        current = panel
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             MainActor.assumeIsolated {
+                guard current === panel else { return }
+                current = nil
                 NSAnimationContext.runAnimationGroup({ $0.duration = 0.2; panel.animator().alphaValue = 0 },
                                                      completionHandler: { MainActor.assumeIsolated { panel.orderOut(nil) } })
             }

@@ -421,6 +421,7 @@ final class Manager {
                     return
                 }
                 guard let key = self.placeKey(info) else { return }
+                guard !self.isFree(key.display) else { Log.info("tile \(w.id) by hand: its screen is Free"); return }
                 self.userFloated.remove(w.id)
                 self.place(w, info, in: key, target: nil)
                 self.retile(key)
