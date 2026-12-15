@@ -38,6 +38,12 @@ public struct Config: Sendable, Equatable {
                 guard case .number(let d) = e.value else { throw ConfigError(line: e.line, message: "\(e.path) needs a number") }
                 return CGFloat(d)
             }
+            // A finite value in lo...hi (NaN and infinity fail the comparison).
+            func ranged(_ lo: Double, _ hi: Double, _ message: String) throws(ConfigError) -> Double {
+                let v = try number()
+                guard v >= lo, v <= hi else { throw ConfigError(line: e.line, message: message) }
+                return v
+            }
             func string() throws(ConfigError) -> String {
                 guard case .string(let s) = e.value else { throw ConfigError(line: e.line, message: "\(e.path) needs \"text\"") }
                 return s
@@ -54,9 +60,9 @@ public struct Config: Sendable, Equatable {
                 guard case .bool(let b) = e.value else { throw ConfigError(line: e.line, message: "border.enabled needs true or false") }
                 c.border.enabled = b
             case "border.color": c.border.color = try string()
-            case "border.width": c.border.width = try number()
-            case "border.opacity": c.border.opacity = try number()
-            case "border.radius": c.border.radius = try number()
+            case "border.width": c.border.width = try ranged(0.5, 12, "border width is 0.5 to 12 points")
+            case "border.opacity": c.border.opacity = try ranged(0, 1, "border opacity is 0 to 1")
+            case "border.radius": c.border.radius = try ranged(0, 40, "border radius is 0 to 40 points")
             default:
                 if e.path.hasPrefix("shortcuts.") {
                     c.shortcuts[String(e.path.dropFirst("shortcuts.".count))] = try string()
@@ -73,10 +79,22 @@ public struct Config: Sendable, Equatable {
         return c
     }
 
-    /// `screens.toml` as the app writes it (the app owns that file; it never writes config.toml).
-    public static func screensTable(_ screens: [String: ScreenMode]) -> String {
-        (["# Written by Kosmonavt: Tile or Free per screen (display ID). Change it with ⌃⌥T or the menu.", "[screens]"]
-            + screens.keys.sorted().map { "\"\($0)\" = \"\(screens[$0]!.rawValue)\"" }).joined(separator: "\n") + "\n"
+    /// `state.toml` as the app writes it: the app owns that file and never writes config.toml.
+    public static func stateText(screens: [String: ScreenMode], borderEnabled: Bool?) -> String {
+        var lines = ["# Written by Kosmonavt: Tile or Free per screen (⌃⌥T or the menu) and the border on/off (⌃⌥B)."]
+        if let b = borderEnabled { lines += ["[border]", "enabled = \(b)"] }
+        lines.append("[screens]")
+        lines += screens.keys.sorted().map { "\"\($0)\" = \"\(screens[$0]!.rawValue)\"" }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// `config` with what state.toml says: its screens, and the border on/off when it has one. Unreadable: unchanged.
+    public static func applyingState(_ text: String, to config: Config) -> Config {
+        guard let state = try? parse(text), let entries = try? TOMLLite.parse(text) else { return config }
+        var c = config
+        c.screens = state.screens
+        if entries.contains(where: { $0.path == "border.enabled" }) { c.border.enabled = state.border.enabled }
+        return c
     }
 
     public static let defaultFileText = """
@@ -101,7 +119,7 @@ public struct Config: Sendable, Equatable {
     [shortcuts]
     \(Action.allCases.map { "# \($0.configName) = \"\(Action.defaultText[$0]!)\"" }.joined(separator: "\n"))
 
-    # Tile or Free per screen is saved by Kosmonavt in screens.toml, next to this file (⌃⌥T or the menu).
+    # Tile/Free per screen (⌃⌥T) and the border on/off (⌃⌥B) are saved by Kosmonavt in state.toml, next to this file.
 
     """
 }

@@ -7,8 +7,9 @@ import KosmonavtCore
 final class ConfigFile {
     static let url = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".config/kosmonavt/config.toml")
-    /// Tile/Free per screen: the only file the app writes, so the user's config.toml is never rewritten.
-    static let screensURL = url.deletingLastPathComponent().appendingPathComponent("screens.toml")
+    /// Tile/Free per screen and the border on/off: the only file the app writes, so config.toml is never rewritten.
+    static let stateURL = url.deletingLastPathComponent().appendingPathComponent("state.toml")
+    private var borderSaved: Bool?
     private(set) var config = Config()
     private(set) var error: ConfigError?
 
@@ -33,9 +34,9 @@ final class ConfigFile {
         }
         do {
             var c = try Config.parse(text)
-            // screens.toml, when there is one, holds the screens (older configs kept them in config.toml).
-            if let s = try? String(contentsOf: Self.screensURL, encoding: .utf8), let parsed = try? Config.parse(s) {
-                c.screens = parsed.screens
+            if let s = try? String(contentsOf: Self.stateURL, encoding: .utf8) {
+                c = Config.applyingState(s, to: c)
+                borderSaved = (try? TOMLLite.parse(s))?.contains { $0.path == "border.enabled" } == true ? c.border.enabled : nil
             }
             config = c
             error = nil
@@ -54,13 +55,24 @@ final class ConfigFile {
         NSWorkspace.shared.open([Self.url], withApplicationAt: textEdit, configuration: NSWorkspace.OpenConfiguration())
     }
 
-    /// Saves Tile/Free per screen to screens.toml (following a symlink, for dotfiles setups).
     func writeScreens(_ screens: [String: ScreenMode]) {
         config.screens = screens
+        writeState()
+    }
+
+    func writeBorder(_ on: Bool) {
+        config.border.enabled = on
+        borderSaved = on
+        writeState()
+    }
+
+    /// Writes state.toml whole (following a symlink, for dotfiles setups).
+    private func writeState() {
         do {
-            try Config.screensTable(screens).write(to: Self.screensURL.resolvingSymlinksInPath(), atomically: true, encoding: .utf8)
+            try Config.stateText(screens: config.screens, borderEnabled: borderSaved)
+                .write(to: Self.stateURL.resolvingSymlinksInPath(), atomically: true, encoding: .utf8)
         } catch {
-            Log.error("config: can't save the screens (\(error.localizedDescription))")
+            Log.error("config: can't save state.toml (\(error.localizedDescription))")
         }
     }
 }
