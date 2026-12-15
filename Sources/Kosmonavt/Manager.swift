@@ -102,7 +102,8 @@ final class Manager {
                 (trees[k]?.windows.count ?? 0) >= 4 ? nil : (focused.flatMap { keyOf[$0] == k ? $0 : nil })
             }
             if let k = adopt(w, info, bundle, target: target) {
-                focused = w.id   // new windows take focus before we hear they exist
+                // New windows take focus before we hear they exist, but only in the app you're using.
+                if Self.isFrontmost(w.app) { focused = w.id }
                 retile(k)
             }
         case .destroyed(let id):
@@ -116,9 +117,10 @@ final class Manager {
             removeAll(ofApp: pid)
         case .appUnhidden:
             spaceChanged(screensChanged: false)   // reconcile adopts its windows again
-        case .focused(let id):
-            // A floating or unmanaged window taking focus takes the border away too.
-            focused = windows[id] != nil ? id : nil
+        case .focused(let id, let pid):
+            // Only the app you're using moves the focus; a floating window or none at all takes the border away.
+            guard Self.isFrontmost(pid) else { return }
+            focused = id.flatMap { windows[$0] != nil ? $0 : nil }
         case .moved(let id):
             windowChanged(id, resized: false)
         case .resized(let id):
@@ -128,6 +130,10 @@ final class Manager {
 
     private static func onScreenOrder(_ all: [(AXWindow, WindowInfo, String?)]) -> [(AXWindow, WindowInfo, String?)] {
         all.sorted { ($0.1.frame.minX, $0.1.frame.minY) < ($1.1.frame.minX, $1.1.frame.minY) }
+    }
+
+    static func isFrontmost(_ pid: pid_t) -> Bool {
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
     }
 
     static func pointerAX() -> CGPoint {

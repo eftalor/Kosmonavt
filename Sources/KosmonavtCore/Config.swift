@@ -38,6 +38,12 @@ public struct Config: Sendable, Equatable {
                 guard case .number(let d) = e.value else { throw ConfigError(line: e.line, message: "\(e.path) needs a number") }
                 return CGFloat(d)
             }
+            // A finite value in lo...hi (NaN and infinity fail the comparison).
+            func ranged(_ lo: Double, _ hi: Double, _ message: String) throws(ConfigError) -> Double {
+                let v = try number()
+                guard v >= lo, v <= hi else { throw ConfigError(line: e.line, message: message) }
+                return v
+            }
             func string() throws(ConfigError) -> String {
                 guard case .string(let s) = e.value else { throw ConfigError(line: e.line, message: "\(e.path) needs \"text\"") }
                 return s
@@ -54,9 +60,9 @@ public struct Config: Sendable, Equatable {
                 guard case .bool(let b) = e.value else { throw ConfigError(line: e.line, message: "border.enabled needs true or false") }
                 c.border.enabled = b
             case "border.color": c.border.color = try string()
-            case "border.width": c.border.width = try number()
-            case "border.opacity": c.border.opacity = try number()
-            case "border.radius": c.border.radius = try number()
+            case "border.width": c.border.width = try ranged(0.5, 12, "border width is 0.5 to 12 points")
+            case "border.opacity": c.border.opacity = try ranged(0, 1, "border opacity is 0 to 1")
+            case "border.radius": c.border.radius = try ranged(0, 40, "border radius is 0 to 40 points")
             default:
                 if e.path.hasPrefix("shortcuts.") {
                     c.shortcuts[String(e.path.dropFirst("shortcuts.".count))] = try string()

@@ -73,4 +73,14 @@ func configChecks() {
     let twice = Action.bindings(from: ["swap_up": "ctrl+alt+k", "swap_down": "ctrl+alt+k"])
     checkEqual(Set(twice.keys.values).count, twice.keys.count, "no key bound twice")
     checkEqual(twice.bad, ["swap_up"], "of two config entries on one key, the later name is refused")
+
+    // Phase 4 review: border numbers must be finite and sane (a NaN could crash at every launch).
+    for (text, name) in [("[border]\nwidth = nan", "border width nan"), ("[border]\nradius = nan", "border radius nan"),
+                         ("[border]\nopacity = inf", "border opacity inf"), ("[border]\nwidth = 50", "border width 50"),
+                         ("[border]\nopacity = 2", "border opacity 2"), ("[border]\nradius = -1", "border radius -1")] {
+        var line: Int?
+        do { _ = try Config.parse(text) } catch { line = error.line }
+        checkEqual(line, 2, name + ": error")
+    }
+    checkEqual(parse("[border]\nwidth = 3\nopacity = 0.5\nradius = 0")?.border.width, 3, "sane border values pass")
 }

@@ -22,7 +22,7 @@ enum TrackerEvent: Sendable {
     case destroyed(CGWindowID)
     case moved(CGWindowID)
     case resized(CGWindowID)
-    case focused(CGWindowID)
+    case focused(CGWindowID?, pid_t)   // nil: the app has no focused window
     case minimized(CGWindowID)
     case appTerminated(pid_t)
     case appHidden(pid_t)
@@ -118,7 +118,7 @@ final class AppWatcher: @unchecked Sendable {
             watch(w)
             send(.created(w, info, bundleID))
         case kAXFocusedWindowChangedNotification:
-            if let w = lookup(el) ?? AXWindow(app: pid, element: el) { send(.focused(w.id)) }
+            send(.focused((lookup(el) ?? AXWindow(app: pid, element: el))?.id, pid))
         case kAXUIElementDestroyedNotification:
             guard let w = lookup(el) else { return }
             known.removeAll { $0.id == w.id }
@@ -158,8 +158,8 @@ final class WindowTracker {
 
     /// Asks app `pid` for its focused window and reports it as a `.focused` event.
     func askFocus(_ pid: pid_t) {
-        guard let w = watchers[pid] else { return }
-        w.queue.async { if let win = w.focusedWindow() { w.send(.focused(win.id)) } }
+        guard let w = watchers[pid] else { onEvent(.focused(nil, pid)); return }   // e.g. Kosmonavt itself
+        w.queue.async { w.send(.focused(w.focusedWindow()?.id, pid)) }
     }
 
     func appWatcher(_ pid: pid_t) -> AppWatcher? { watchers[pid] }
@@ -242,6 +242,8 @@ final class WindowTracker {
         let w = makeWatcher(pid: pid, bundleID: bundleID)
         w.queue.asyncAfter(deadline: .now() + 0.5) {
             for (win, info, b) in w.start() { w.send(.created(win, info, b)) }
+            // Its windows arrive back to front; then the one it really has focused.
+            w.send(.focused(w.focusedWindow()?.id, pid))
         }
     }
 

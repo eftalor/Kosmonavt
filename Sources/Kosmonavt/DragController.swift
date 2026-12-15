@@ -42,7 +42,6 @@ extension Manager {
         dragTimer = nil
         drag = nil
         overlay.hide()
-        updateBorder()
     }
 
     /// The retiles that waited for the drag: after the drop, so the dropped window doesn't visit its old tile first.
@@ -61,7 +60,7 @@ extension Manager {
             overlay.hide()
             Log.info("drag \(d.id) cancelled")
         }
-        if NSEvent.pressedMouseButtons & 1 == 0 { endDrag(); finish(d); applyHeldRetiles(); return }
+        if NSEvent.pressedMouseButtons & 1 == 0 { endDrag(); finish(d); applyHeldRetiles(); updateBorder(); return }
         guard !d.resizing, !d.cancelled else { return }
         let m = NSEvent.mouseLocation
         let p = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
