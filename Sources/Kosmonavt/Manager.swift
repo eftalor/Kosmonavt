@@ -592,7 +592,13 @@ final class Manager {
                     if let now = w.frame(), Self.close(now, target) { continue }
                     set.append(w.id)
                     w.setFrame(target)
-                    guard let after = w.frame(), !Self.close(after.size, target.size) else { continue }
+                    guard var after = w.frame(), !Self.close(after.size, target.size) else { continue }
+                    // Some apps take the new size a moment later (an animation): ask once more and look again
+                    // before deciding it keeps its own size.
+                    w.setFrame(target)
+                    usleep(100_000)
+                    if let again = w.frame() { after = again }
+                    if Self.close(after.size, target.size) { continue }
                     // It keeps its own size; shifted, if need be, so it doesn't hang off its screen.
                     refused.append(w.id)
                     let inside = Geometry.shiftedInside(CGRect(origin: target.origin, size: after.size), usable)
