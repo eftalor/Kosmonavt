@@ -110,6 +110,12 @@ final class Manager {
                 // New windows take focus before we hear they exist, but only in the app you're using.
                 if Self.isFrontmost(w.app) { focused = w.id; front = w.id }
                 retile(k)
+                // The panel service's window can show up a moment after an Open or Save panel: look again.
+                for delay in [0.3, 1.0] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                        MainActor.assumeIsolated { self?.releaseIfFilePanel(w.id) }
+                    }
+                }
             }
         case .destroyed(let id):
             remove(id)
@@ -168,6 +174,7 @@ final class Manager {
     /// don't apply, because the user asked.
     private func floatReason(_ id: CGWindowID, _ info: WindowInfo, app: pid_t, bundle: String?, byHand: Bool = false) -> String? {
         if !info.standard { return "not a standard window" }
+        if Self.isFilePanel(info.frame) { return "open or save panel" }
         if !info.resizable { return "not resizable" }
         if info.minimized { return "minimized" }
         if info.fullScreen { return "full screen" }
@@ -179,6 +186,22 @@ final class Manager {
         let size = originalFrame[id]?.size ?? info.frame.size
         if size.width < Self.minSize.width || size.height < Self.minSize.height { return "small" }
         return nil
+    }
+
+    static func isFilePanel(_ frame: CGRect) -> Bool {
+        Private.filePanelFrames().contains { Geometry.mostlyOverlap($0, frame) }
+    }
+
+    /// A tiled window that turned out to be an Open or Save panel: untile it and give it back its own frame.
+    private func releaseIfFilePanel(_ id: CGWindowID) {
+        guard running, let w = windows[id], let f = Private.bounds(of: id), Self.isFilePanel(f) else { return }
+        remove(id)
+        noteFloat(id, "open or save panel")
+        if let own = originalFrame[id], let watcher = tracker.appWatcher(w.app) {
+            markSelfMoved([id])
+            watcher.queue.async { w.setFrame(own) }
+        }
+        updateBorder()
     }
 
     func noteFloat(_ id: CGWindowID, _ why: String) {

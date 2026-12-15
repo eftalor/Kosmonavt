@@ -9,4 +9,5 @@ func runAllChecks() {
     reviewFixChecks()
     dropZoneChecks()
     configChecks()
+    filePanelChecks()
 }
