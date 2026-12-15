@@ -50,13 +50,18 @@ final class AppWatcher: @unchecked Sendable {
     }
 
     /// Registers for notifications and returns the app's current windows (on `queue`).
-    func start() -> [(AXWindow, WindowInfo, String?)] {
+    func start() -> [(AXWindow, WindowInfo, String?)] { tryStart() ?? [] }
+
+    /// Starts watching; nil when the app isn't ready for Accessibility yet (just launched), so the caller retries.
+    func tryStart() -> [(AXWindow, WindowInfo, String?)]? {
         guard !stopped, observer == nil else { return [] }   // stopped before a delayed start ran
         var obs: AXObserver?
-        guard AXObserverCreate(pid, axCallback, &obs) == .success, let obs else { return [] }
-        observer = obs
+        guard AXObserverCreate(pid, axCallback, &obs) == .success, let obs else { return nil }
         let me = Unmanaged.passUnretained(self).toOpaque()
-        AXObserverAddNotification(obs, appElement, kAXWindowCreatedNotification as CFString, me)
+        guard AXObserverAddNotification(obs, appElement, kAXWindowCreatedNotification as CFString, me) == .success else {
+            return nil
+        }
+        observer = obs
         AXObserverAddNotification(obs, appElement, kAXFocusedWindowChangedNotification as CFString, me)
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         return AXWindow.all(ofApp: pid).compactMap { w in
@@ -240,8 +245,19 @@ final class WindowTracker {
     private func add(pid: pid_t, bundleID: String?) {
         guard watchers[pid] == nil else { return }
         let w = makeWatcher(pid: pid, bundleID: bundleID)
-        w.queue.asyncAfter(deadline: .now() + 0.5) {
-            for (win, info, b) in w.start() { w.send(.created(win, info, b)) }
+        begin(w, pid: pid, attempt: 0)
+    }
+
+    /// Some apps need a moment after launch before Accessibility answers: try at 0.5, 1, 2, 4 and 8 s.
+    private nonisolated func begin(_ w: AppWatcher, pid: pid_t, attempt: Int) {
+        let delays = [0.5, 1, 2, 4, 8]
+        w.queue.asyncAfter(deadline: .now() + delays[attempt]) {
+            guard let found = w.tryStart() else {
+                if attempt + 1 < delays.count { self.begin(w, pid: pid, attempt: attempt + 1) }
+                else { Log.error("app \(pid): Accessibility never answered; its windows aren't managed") }
+                return
+            }
+            for (win, info, b) in found { w.send(.created(win, info, b)) }
             // Its windows arrive back to front; then the one it really has focused.
             w.send(.focused(w.focusedWindow()?.id, pid))
         }

@@ -8,12 +8,15 @@ final class SpaceWatcher {
     private var pending: DispatchWorkItem?
     private var screensChanged = false
     private let onChange: (Bool) -> Void
+    private let onSwitch: () -> Void
 
-    init(onChange: @escaping (Bool) -> Void) {
+    /// `onSwitch` runs at once on a Space switch (before things settle), `onChange` once they have.
+    init(onSwitch: @escaping () -> Void = {}, onChange: @escaping (Bool) -> Void) {
         self.onChange = onChange
+        self.onSwitch = onSwitch
         let ws = NSWorkspace.shared.notificationCenter
         observers.append((ws, ws.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil,
-                                             queue: .main) { _ in MainActor.assumeIsolated { self.changed(screens: false) } }))
+                                             queue: .main) { _ in MainActor.assumeIsolated { self.onSwitch(); self.changed(screens: false) } }))
         let nc = NotificationCenter.default
         observers.append((nc, nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil,
                                              queue: .main) { _ in MainActor.assumeIsolated { self.changed(screens: true) } }))
