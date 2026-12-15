@@ -11,6 +11,8 @@ struct DragState {
     var target: (key: SpaceKey, area: CGRect, drop: DropTarget)?
     let screens: [ScreenInfo]
     let fullScreen: Set<String>
+    /// It was zoomed when the drag began (the zoom ends there): a resize of it is dropped, not learned by the tree.
+    var wasZoomed = false
 }
 
 extension Manager {
@@ -29,7 +31,8 @@ extension Manager {
         let p = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
         guard let bounds = Private.bounds(of: id), bounds.insetBy(dx: -8, dy: -8).contains(p) else { return }
         drag = DragState(id: id, source: source, resizing: resized, screens: Screens.current(),
-                         fullScreen: Private.fullScreenDisplays())
+                         fullScreen: Private.fullScreenDisplays(), wasZoomed: zoomed[source] == id)
+        zoomed[source] = nil
         Log.info("\(resized ? "resize" : "drag") \(id) begins")
         dragTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.dragTick() }
@@ -85,6 +88,7 @@ extension Manager {
     private func finish(_ d: DragState) {
         guard running, windows[d.id] != nil, keyOf[d.id] == d.source else { return }
         if d.cancelled { retile(d.source, treeChanged: false); return }   // back to its tile
+        if d.resizing, d.wasZoomed { retile(d.source, treeChanged: false); return }   // back to its tile
         if d.resizing { finishResize(d.id); return }
         if NSEvent.modifierFlags.contains(.option) {                       // ⌥ at release: float where dropped
             userFloated.insert(d.id)
@@ -103,6 +107,8 @@ extension Manager {
 
     private func drop(_ id: CGWindowID, from source: SpaceKey, to key: SpaceKey, area: CGRect, _ t: DropTarget) {
         Log.info("drop \(id) on \(key): \(t)")
+        zoomed[source] = nil
+        zoomed[key] = nil
         if key != source, case .swap(let other) = t, let sourceArea = screen(source.display)?.usable {
             // Across screens the two windows trade places: each takes the other's spot in the other's tree.
             trees[source]?.insert(other, splitting: id, side: nil, area: sourceArea)

@@ -101,6 +101,18 @@ public struct LayoutTree: Sendable, Equatable {
     /// (windows stay where they are) rather than slivers, or the infinite frames of an empty area.
     public static let minTile: CGFloat = 40
 
+    /// `frames(in:gap:)` with `zoomed` (if it's in the tree) filling the whole area inside the gap, as if alone;
+    /// the others keep their tiles, behind it.
+    public func frames(in area: CGRect, gap: CGFloat, zoomed: WindowKey?) -> [WindowKey: CGRect] {
+        var out = frames(in: area, gap: gap)
+        if let zoomed, out[zoomed] != nil {
+            var alone = LayoutTree()
+            alone.insert(zoomed, splitting: nil, side: nil, area: area)
+            out[zoomed] = alone.frames(in: area, gap: gap)[zoomed]
+        }
+        return out
+    }
+
     public func frames(in area: CGRect, gap: CGFloat) -> [WindowKey: CGRect] {
         let inner = area.insetBy(dx: gap, dy: gap)
         guard !inner.isNull, inner.width >= Self.minTile, inner.height >= Self.minTile else { return [:] }

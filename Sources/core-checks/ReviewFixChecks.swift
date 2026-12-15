@@ -57,3 +57,16 @@ func filePanelWindowChecks() {
     checkEqual(FilePanel.frames(list, service: [837, 21082]), [panel], "file panel: the service's real windows, on screen or not")
     checkEqual(FilePanel.frames(list, service: []), [], "file panel: no service running")
 }
+
+func zoomChecks() {
+    let area = CGRect(x: 0, y: 0, width: 1000, height: 800)
+    var tree = LayoutTree()
+    tree.insert(1, splitting: nil, side: nil, area: area)
+    tree.insert(2, splitting: 1, side: .right, area: area)
+    let plain = tree.frames(in: area, gap: 8)
+    let zoomed = tree.frames(in: area, gap: 8, zoomed: 2)
+    checkEqual(zoomed[2], CGRect(x: 8, y: 8, width: 984, height: 784), "zoom: the zoomed window fills the screen inside the gap")
+    checkEqual(zoomed[1], plain[1], "zoom: the others keep their tiles")
+    checkEqual(tree.frames(in: area, gap: 8, zoomed: 9), plain, "zoom: a window not in the tree changes nothing")
+    checkEqual(tree.frames(in: area, gap: 8, zoomed: nil), plain, "zoom: none")
+}

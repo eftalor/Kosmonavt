@@ -198,6 +198,7 @@ extension Action {
         case .toggleBorder: "toggle_border"
         case .toggleFloat: "toggle_float"
         case .evenSplits: "even_splits"
+        case .toggleZoom: "toggle_zoom"
         }
     }
 
@@ -213,6 +214,7 @@ extension Action {
         .swapUp: "ctrl+alt+up", .swapDown: "ctrl+alt+down",
         .toggleScreenMode: "ctrl+alt+t", .pauseAll: "ctrl+alt+shift+t",
         .toggleBorder: "ctrl+alt+b", .toggleFloat: "ctrl+alt+f", .evenSplits: "ctrl+alt+=",
+        .toggleZoom: "ctrl+alt+return",
     ]
 
     /// The keys to register: the defaults, with the config's valid entries on top, no key bound twice. Pause always

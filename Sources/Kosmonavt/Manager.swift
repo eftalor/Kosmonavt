@@ -50,6 +50,9 @@ final class Manager {
     /// `onScreenModesChanged`.
     private(set) var screenModes: [String: ScreenMode] = [:]
     var onScreenModesChanged: (([String: ScreenMode]) -> Void)?
+    /// The zoomed window of a Space (⌃⌥Return): it fills the screen, the others keep their tiles behind it. Ends
+    /// when pressed again, or when that Space's layout changes (a window added or dropped, it leaving).
+    var zoomed: [SpaceKey: CGWindowID] = [:]
     /// Spaces whose retile waited for the drag to end.
     var heldRetiles: Set<SpaceKey> = []
     lazy var tracker = WindowTracker { [weak self] in self?.handle($0) }
@@ -72,7 +75,7 @@ final class Manager {
         running = shouldRun
         endDrag()
         heldRetiles = []
-        trees = [:]; windows = [:]; keyOf = [:]; fixedSize = []; needsApply = []; focused = nil; front = nil; inFlight = []; floatNoted = [:]
+        trees = [:]; windows = [:]; keyOf = [:]; fixedSize = []; needsApply = []; focused = nil; front = nil; inFlight = []; floatNoted = [:]; zoomed = [:]
         updateBorder()
         if running {
             Log.info("managing")
@@ -102,7 +105,8 @@ final class Manager {
             if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier { tracker.askFocus(pid) }
             for key in touched { retile(key) }
         case .created(let w, let info, let bundle):
-            Log.info("created \(w.id)")
+            // Helper windows (popovers, tooltips) come and go all the time: logged once, by their float reason.
+            if info.standard { Log.info("created \(w.id)") }
             guard windows[w.id] == nil else { return }
             let key = placeKey(info)
             let target: CGWindowID? = key.flatMap { k in
@@ -121,7 +125,8 @@ final class Manager {
             }
         case .destroyed(let id):
             remove(id)
-            userFloated.remove(id); originalFrame[id] = nil; floatNoted[id] = nil
+            userFloated.remove(id); originalFrame[id] = nil
+            if floatNoted[id] != "not a standard window" { floatNoted[id] = nil }
             if front == id { front = nil }
         case .minimized(let id):
             remove(id)
@@ -244,6 +249,7 @@ final class Manager {
     @discardableResult
     private func place(_ w: AXWindow, _ info: WindowInfo, in key: SpaceKey, target: CGWindowID?) -> Bool {
         guard let screen = screen(key.display) else { return false }
+        zoomed[key] = nil   // a new window in the layout: everyone back to their tiles
         trees[key, default: LayoutTree()].insert(w.id, splitting: target, side: nil, area: screen.usable)
         windows[w.id] = w
         keyOf[w.id] = key
@@ -258,6 +264,7 @@ final class Manager {
         windows[id] = nil
         fixedSize.remove(id)
         if focused == id { focused = nil }
+        if zoomed[key] == id { zoomed[key] = nil }
         trees[key]?.remove(id)
         if trees[key]?.isEmpty == true { trees[key] = nil }
         Log.info("untile \(id) on \(key)")
@@ -288,6 +295,7 @@ final class Manager {
             // are adopted again wherever they are now.
             Log.info("screen or Space gone: dropping \(key)")
             needsApply.remove(key)
+            zoomed[key] = nil
             for id in trees[key]?.windows ?? [] { windows[id] = nil; keyOf[id] = nil; fixedSize.remove(id) }
             trees[key] = nil
         }
@@ -364,6 +372,8 @@ final class Manager {
             toggleFloatFocused()
         case .evenSplits:
             evenSplits()
+        case .toggleZoom:
+            toggleZoomFocused()
         }
     }
 
@@ -469,6 +479,7 @@ final class Manager {
             }
             tree.swap(w.id, other)
             self.trees[key] = tree
+            self.zoomed[key] = nil
             Log.info("swap \(w.id) ↔ \(other) on \(key)")
             self.retile(key)
         }
@@ -503,6 +514,23 @@ final class Manager {
                 self.focused = w.id
                 self.retile(key)
             }
+        }
+    }
+
+    /// ⌃⌥Return: the focused tiled window fills its screen, or goes back to its tile. ⌃⌥F (float) is separate.
+    private func toggleZoomFocused() {
+        withFocused { w, _ in
+            guard self.running, let w, let key = self.keyOf[w.id] else { Log.info("zoom: no tiled window focused"); return }
+            if self.zoomed[key] == w.id {
+                self.zoomed[key] = nil
+                Log.info("unzoom \(w.id) on \(key)")
+            } else {
+                self.zoomed[key] = w.id
+                Log.info("zoom \(w.id) on \(key)")
+            }
+            self.retile(key, treeChanged: false)
+            // Same queue as its new frame: raised over the others once it has it.
+            if self.zoomed[key] == w.id, let watcher = self.tracker.appWatcher(w.app) { watcher.queue.async { w.focus() } }
         }
     }
 
@@ -563,6 +591,7 @@ final class Manager {
             for id in trees[key]?.windows ?? [] { windows[id] = nil; keyOf[id] = nil; fixedSize.remove(id); if focused == id { focused = nil } }
             trees[key] = nil
             needsApply.remove(key)
+            zoomed[key] = nil
         }
         updateBorder()
         spaceChanged(screensChanged: false)   // a screen back to Tile adopts its windows
@@ -589,7 +618,7 @@ final class Manager {
         needsApply.remove(key)
         let usable = screen.usable
         if treeChanged { for id in tree.windows { fixedSize.remove(id) } }   // try every size again
-        let frames = tree.frames(in: screen.usable, gap: gap)
+        let frames = tree.frames(in: screen.usable, gap: gap, zoomed: zoomed[key])
         var byApp: [pid_t: [(AXWindow, CGRect)]] = [:]
         for (id, f) in frames where !fixedSize.contains(id) {
             if let w = windows[id] { byApp[w.app, default: []].append((w, f)) }

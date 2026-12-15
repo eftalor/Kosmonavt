@@ -1,7 +1,7 @@
 /// A keyboard action. Raw values are the names used in the config (`shortcuts.<action>`).
 public enum Action: String, CaseIterable, Sendable {
     case moveLeft, moveRight, moveToScreen1, moveToScreen2, moveToScreen3, swapUp, swapDown
-    case toggleScreenMode, pauseAll, toggleBorder, toggleFloat, evenSplits
+    case toggleScreenMode, pauseAll, toggleBorder, toggleFloat, evenSplits, toggleZoom
 
     /// The spec's default keys. Carbon values: key codes are physical keys (kVK_*), modifiers are
     /// controlKey 4096, optionKey 2048, shiftKey 512, cmdKey 256.
@@ -14,6 +14,7 @@ public enum Action: String, CaseIterable, Sendable {
             .swapUp: k(126), .swapDown: k(125),                             // ⌃⌥↑ ⌃⌥↓
             .toggleScreenMode: k(17), .pauseAll: k(17, ctrlOpt | 512),      // ⌃⌥T ⌃⌥⇧T
             .toggleBorder: k(11), .toggleFloat: k(3), .evenSplits: k(24),   // ⌃⌥B ⌃⌥F ⌃⌥=
+            .toggleZoom: k(36),                                             // ⌃⌥Return
         ]
     }()
 }

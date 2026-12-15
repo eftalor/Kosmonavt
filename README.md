@@ -110,6 +110,7 @@ Drag a tiled window: a translucent preview shows where it will land.
 | ⌃⌥1 / 2 / 3     | Move it to screen 1, 2 or 3, counted from the left             |
 | ⌃⌥↑ / ⌃⌥↓       | Swap it with the window above / below                          |
 | ⌃⌥F             | Float it (back to its own size, centred), or tile it again     |
+| ⌃⌥Return        | Zoom: it fills its screen, or goes back to its tile            |
 | ⌃⌥=             | Even out the splits on this screen                             |
 | ⌃⌥T             | This screen: Tile ↔ Free                                       |
 | ⌃⌥⇧T            | Pause or resume everything                                     |
