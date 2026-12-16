@@ -18,7 +18,10 @@ final class Manager {
     var trees: [SpaceKey: LayoutTree] = [:]
     var windows: [CGWindowID: AXWindow] = [:]       // managed windows
     var keyOf: [CGWindowID: SpaceKey] = [:]
-    var fixedSize: Set<CGWindowID> = []              // refused their tile's size; not re-applied
+    var fixedSize: Set<CGWindowID> = []
+    /// Tiles grown once for a window bigger than its tile (since the tree last changed): if it still doesn't fit,
+    /// it's marked fixed size, so neighbours with minimums of their own can't make the layout bounce.
+    var roomMade: Set<CGWindowID> = []              // refused their tile's size; not re-applied
     private var needsApply: Set<SpaceKey> = []               // changed while hidden; applied when shown
     private var focused: CGWindowID?
     /// The frontmost app's focused window, tiled or floating: the one the border follows.
@@ -617,7 +620,7 @@ final class Manager {
         guard Private.activeSpace(forDisplay: key.display) == key.space else { needsApply.insert(key); return }
         needsApply.remove(key)
         let usable = screen.usable
-        if treeChanged { for id in tree.windows { fixedSize.remove(id) } }   // try every size again
+        if treeChanged { for id in tree.windows { fixedSize.remove(id); roomMade.remove(id) } }   // try every size again
         let frames = tree.frames(in: screen.usable, gap: gap, zoomed: zoomed[key])
         var byApp: [pid_t: [(AXWindow, CGRect)]] = [:]
         for (id, f) in frames where !fixedSize.contains(id) {
@@ -626,7 +629,7 @@ final class Manager {
         for (pid, items) in byApp {
             guard let queue = tracker.appWatcher(pid)?.queue else { continue }
             queue.async {
-                var refused: [CGWindowID] = []
+                var refused: [(CGWindowID, CGSize)] = []
                 var set: [CGWindowID] = []
                 defer {
                     // Marked from here, after the frame change: its move events reach main after this mark.
@@ -648,7 +651,7 @@ final class Manager {
                     }
                     if Self.close(after.size, target.size) { continue }
                     // It keeps its own size; shifted, if need be, so it doesn't hang off its screen.
-                    refused.append(w.id)
+                    refused.append((w.id, after.size))
                     let inside = Geometry.shiftedInside(CGRect(origin: target.origin, size: after.size), usable)
                     if !Self.close(inside, after) { w.setFrame(inside) }
                 }
@@ -656,11 +659,30 @@ final class Manager {
                 let ids = refused
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
-                        for id in ids { self.fixedSize.insert(id); Log.info("fixed size \(id)") }
+                        self.refusedTiles(ids, on: key)
                     }
                 }
             }
         }
+    }
+
+    /// Windows that kept a size other than their tile's (an app's minimum size). The first time, their tiles grow to
+    /// that size and the neighbours make room; after that (or when there's no room to give), they're fixed size.
+    private func refusedTiles(_ refused: [(CGWindowID, CGSize)], on key: SpaceKey) {
+        guard running, drag == nil, let screen = screen(key.display) else { return }
+        var grown = false
+        for (id, size) in refused where keyOf[id] == key {
+            if !roomMade.contains(id), zoomed[key] != id,
+               trees[key]?.makeRoom(for: id, size: size, area: screen.usable, gap: gap) == true {
+                roomMade.insert(id)
+                grown = true
+                Log.info("make room \(id) on \(key): \(Int(size.width))x\(Int(size.height))")
+            } else {
+                fixedSize.insert(id)
+                Log.info("fixed size \(id)")
+            }
+        }
+        if grown { retile(key, treeChanged: false) }
     }
 
     /// Windows we just moved: their move events in the next 0.5 s aren't the user's drags.

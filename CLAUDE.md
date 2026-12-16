@@ -21,7 +21,7 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
 ## Code map
 
 - `KosmonavtCore` (pure, checked by `core-checks`): `LayoutTree` (split tree per Space: insert, remove, swap,
-  resize, even splits, frames with gaps, a zoomed window's frame; areas too small for their tiles give no frames),
+  resize, even splits, frames with gaps, a zoomed window's frame, make room for a window bigger than its tile; areas too small for their tiles give no frames),
   `ScreenOrder` (screens left to right, by direction), `Action` (13 hot-key actions and their default keys),
   `Geometry`, `DropZones` (where a dragged window lands), `FilePanel` (which listed windows are an Open/Save
   panel's), `Config` + `TOMLLite` (the settings file; shortcut strings; key collisions; border style).
@@ -76,6 +76,9 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
 - **While the screen is locked, apps report no windows**: Kosmonavt adopts 0. Not a bug; test while unlocked.
 - **A window moved to another screen** may be held to the old screen's height for a moment (TextEdit: 964
   instead of 1057): the size retry waits 0.1, 0.2, then 0.3 s before marking it fixed size.
+- **Some apps have a minimum size bigger than their tile** (a mail app with three panes): the first refusal
+  grows its tile to the size it kept (`makeRoom`, logged `make room`), the neighbours shrink; a second refusal
+  (until the tree changes) marks it `fixed size`, so two windows with minimums can't make the layout bounce.
 - **Some apps take a new size late** (an animation): read back at once, the old size made Kosmonavt mark windows
   `fixed size` after drops and resizes, and it stopped tiling them. `retile` now sets the frame again and waits
   0.1 s before deciding a window keeps its own size.

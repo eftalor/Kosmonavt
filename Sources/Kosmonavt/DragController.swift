@@ -110,6 +110,7 @@ extension Manager {
     private func backToTile(_ d: DragState) {
         Log.info("drop \(d.id): back to its tile")
         fixedSize.remove(d.id)
+        roomMade.remove(d.id)
         retile(d.source, treeChanged: false)
     }
 

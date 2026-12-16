@@ -97,6 +97,28 @@ public struct LayoutTree: Sendable, Equatable {
         if abs(newFrame.minY - old.minY) > 0.5 { move(horizontal: false, wInFirst: false, edge: newFrame.minY) }
     }
 
+    /// A window that keeps a size bigger than its tile (an app's minimum size): its tile grows to that size,
+    /// within the area, and its neighbours shrink. It grows away from the area's edge it touches (right when it
+    /// can, left from the right edge; down, or up from the bottom). False when the tree doesn't change: it fits,
+    /// or the dividers already give it all they can.
+    public mutating func makeRoom(for w: WindowKey, size: CGSize, area: CGRect, gap: CGFloat) -> Bool {
+        guard let tile = frames(in: area, gap: gap)[w] else { return false }
+        let inner = area.insetBy(dx: gap, dy: gap)
+        var f = tile
+        if size.width > tile.width + 1 {
+            f.size.width = min(size.width, inner.width)
+            f.origin.x = tile.maxX >= inner.maxX - 1 ? tile.maxX - f.width : tile.minX
+        }
+        if size.height > tile.height + 1 {
+            f.size.height = min(size.height, inner.height)
+            f.origin.y = tile.maxY >= inner.maxY - 1 ? tile.maxY - f.height : tile.minY
+        }
+        guard f != tile else { return false }
+        let before = self
+        resize(w, to: f, area: area, gap: gap)
+        return self != before
+    }
+
     /// The smallest tile worth applying. An area that can't give every tile this much gets no frames at all
     /// (windows stay where they are) rather than slivers, or the infinite frames of an empty area.
     public static let minTile: CGFloat = 40

@@ -13,4 +13,5 @@ func runAllChecks() {
     filePanelWindowChecks()
     zoomChecks()
     floatBorderChecks()
+    makeRoomChecks()
 }
