@@ -18,7 +18,7 @@ final class Manager {
     var trees: [SpaceKey: LayoutTree] = [:]
     var windows: [CGWindowID: AXWindow] = [:]       // managed windows
     var keyOf: [CGWindowID: SpaceKey] = [:]
-    private var fixedSize: Set<CGWindowID> = []              // refused their tile's size; not re-applied
+    var fixedSize: Set<CGWindowID> = []              // refused their tile's size; not re-applied
     private var needsApply: Set<SpaceKey> = []               // changed while hidden; applied when shown
     private var focused: CGWindowID?
     /// The frontmost app's focused window, tiled or floating: the one the border follows.

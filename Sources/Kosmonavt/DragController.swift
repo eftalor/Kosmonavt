@@ -87,8 +87,8 @@ extension Manager {
 
     private func finish(_ d: DragState) {
         guard running, windows[d.id] != nil, keyOf[d.id] == d.source else { return }
-        if d.cancelled { retile(d.source, treeChanged: false); return }   // back to its tile
-        if d.resizing, d.wasZoomed { retile(d.source, treeChanged: false); return }   // back to its tile
+        if d.cancelled { backToTile(d); return }
+        if d.resizing, d.wasZoomed { backToTile(d); return }
         if d.resizing { finishResize(d.id); return }
         if NSEvent.modifierFlags.contains(.option) {                       // ⌥ at release: float where dropped
             userFloated.insert(d.id)
@@ -99,10 +99,18 @@ extension Manager {
         }
         if let target = d.target, target.drop == .free { dropOnFree(d.id); return }
         guard let target = d.target, target.drop != .stay else {
-            retile(d.source, treeChanged: false)                            // own spot, or nowhere to tile: back
+            backToTile(d)                                                   // own spot, or nowhere to tile: back
             return
         }
         drop(d.id, from: d.source, to: target.key, area: target.area, target.drop)
+    }
+
+    /// The dragged window goes back to its tile. One marked fixed size is skipped by `retile`, so it would stay
+    /// where it was dropped: it gets another try (and, refusing again, is put at its tile's corner).
+    private func backToTile(_ d: DragState) {
+        Log.info("drop \(d.id): back to its tile")
+        fixedSize.remove(d.id)
+        retile(d.source, treeChanged: false)
     }
 
     private func drop(_ id: CGWindowID, from source: SpaceKey, to key: SpaceKey, area: CGRect, _ t: DropTarget) {
