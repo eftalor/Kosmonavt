@@ -10,7 +10,6 @@ func runAllChecks() {
     dropZoneChecks()
     configChecks()
     filePanelChecks()
-    filePanelWindowChecks()
     zoomChecks()
     floatBorderChecks()
     makeRoomChecks()

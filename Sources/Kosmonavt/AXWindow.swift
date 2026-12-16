@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import KosmonavtCore
 
 /// One window, through Accessibility. Every call has a 0.5 s timeout; never call on the main thread.
 struct AXWindow: @unchecked Sendable {
@@ -41,6 +42,9 @@ struct AXWindow: @unchecked Sendable {
     var isStandard: Bool {
         (Self.attr(element, kAXSubroleAttribute) as String?) == (kAXStandardWindowSubrole as String)
     }
+
+    /// An Open or Save panel (AppKit's identifier for their windows).
+    var isFilePanel: Bool { FilePanel.isPanel(identifier: Self.attr(element, "AXIdentifier")) }
 
     var isResizable: Bool {
         var settable: DarwinBoolean = false

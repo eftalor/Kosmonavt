@@ -99,9 +99,8 @@ final class Manager {
         case .existing(let all):
             // Adopt in on-screen order: left to right, then top to bottom.
             var touched: Set<SpaceKey> = []
-            let panels = Private.filePanelFrames()
             for (w, info, bundle) in Self.onScreenOrder(all) {
-                if let key = adopt(w, info, bundle, target: nil, panels: panels) { touched.insert(key) }
+                if let key = adopt(w, info, bundle, target: nil) { touched.insert(key) }
             }
             Log.info("adopted \(windows.count) windows on \(touched.count) screens")
             // Nothing reports focus until it changes: ask the frontmost app, so the border shows at once.
@@ -119,7 +118,7 @@ final class Manager {
                 // New windows take focus before we hear they exist, but only in the app you're using.
                 if Self.isFrontmost(w.app) { focused = w.id; front = w.id; frontApp = w.app }
                 retile(k)
-                // The panel service's window can show up a moment after an Open or Save panel: look again.
+                // A panel's identifier may be set a moment after its window shows: look again.
                 for delay in [0.3, 1.0] {
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                         MainActor.assumeIsolated { self?.releaseIfFilePanel(w.id) }
@@ -191,11 +190,10 @@ final class Manager {
     }
 
     /// Why a window floats, or nil if it can be tiled. `byHand` (⌃⌥F): the float list and the size threshold
-    /// don't apply, because the user asked. `panels`: the Open and Save panels' frames, when the caller has them.
-    private func floatReason(_ id: CGWindowID, _ info: WindowInfo, app: pid_t, bundle: String?, byHand: Bool = false,
-                             panels: [CGRect]? = nil) -> String? {
+    /// don't apply, because the user asked.
+    private func floatReason(_ id: CGWindowID, _ info: WindowInfo, app: pid_t, bundle: String?, byHand: Bool = false) -> String? {
         if !info.standard { return "not a standard window" }
-        if Self.isFilePanel(info.frame, panels: panels) { return "open or save panel" }
+        if info.filePanel { return "open or save panel" }
         if !info.resizable { return "not resizable" }
         if info.minimized { return "minimized" }
         if info.fullScreen { return "full screen" }
@@ -209,13 +207,17 @@ final class Manager {
         return nil
     }
 
-    static func isFilePanel(_ frame: CGRect, panels: [CGRect]? = nil) -> Bool {
-        (panels ?? Private.filePanelFrames()).contains { Geometry.mostlyOverlap($0, frame) }
-    }
-
     /// A tiled window that turned out to be an Open or Save panel: untile it and give it back its own frame.
     private func releaseIfFilePanel(_ id: CGWindowID) {
-        guard running, let w = windows[id], let f = Private.bounds(of: id), Self.isFilePanel(f) else { return }
+        guard running, let w = windows[id], let watcher = tracker.appWatcher(w.app) else { return }
+        watcher.queue.async {
+            guard w.isFilePanel else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.untilePanel(id) } }
+        }
+    }
+
+    private func untilePanel(_ id: CGWindowID) {
+        guard running, let w = windows[id] else { return }
         remove(id)
         noteFloat(id, "open or save panel")
         if let own = originalFrame[id], let watcher = tracker.appWatcher(w.app) {
@@ -233,10 +235,9 @@ final class Manager {
 
     /// Adds a window to the tree of the Space it's on; returns the key, or nil if it floats.
     @discardableResult
-    private func adopt(_ w: AXWindow, _ info: WindowInfo, _ bundle: String?, target: CGWindowID?,
-                       panels: [CGRect]? = nil) -> SpaceKey? {
+    private func adopt(_ w: AXWindow, _ info: WindowInfo, _ bundle: String?, target: CGWindowID?) -> SpaceKey? {
         guard windows[w.id] == nil, !inFlight.contains(w.id) else { return nil }
-        if let why = floatReason(w.id, info, app: w.app, bundle: bundle, panels: panels) { noteFloat(w.id, why); return nil }
+        if let why = floatReason(w.id, info, app: w.app, bundle: bundle) { noteFloat(w.id, why); return nil }
         guard let key = placeKey(info) else { noteFloat(w.id, "its screen shows a full-screen app"); return nil }
         guard !isFree(key.display) else { noteFloat(w.id, "its screen is Free"); return nil }
         let spaces = Private.spaces(ofWindow: w.id)
@@ -319,8 +320,6 @@ final class Manager {
                 changed.insert(key)
             }
         }
-        // The panels once for every window that might be adopted, not once per window.
-        let panels = all.contains { windows[$0.0.id] == nil } ? Private.filePanelFrames() : []
         for (w, info, bundle) in Self.onScreenOrder(all) {
             // Filed under another Space than the showing one it's on now (moved in Mission Control while
             // its old Space was hidden): take it out there, adopt it here.
@@ -329,7 +328,7 @@ final class Manager {
                 remove(w.id, retileAfter: false)
                 changed.insert(old)
             }
-            if windows[w.id] == nil, let key = adopt(w, info, bundle, target: nil, panels: panels) { changed.insert(key) }
+            if windows[w.id] == nil, let key = adopt(w, info, bundle, target: nil) { changed.insert(key) }
         }
         if retileAll { changed.formUnion(showing.filter { trees[$0] != nil }) }
         changed.formUnion(needsApply.intersection(showing))

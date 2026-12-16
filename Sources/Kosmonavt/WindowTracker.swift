@@ -8,11 +8,12 @@ struct WindowInfo: Sendable {
     let resizable: Bool
     let minimized: Bool
     let fullScreen: Bool
+    let filePanel: Bool
 
     init?(_ w: AXWindow) {
         guard let f = w.frame() else { return nil }
         frame = f; standard = w.isStandard; resizable = w.isResizable
-        minimized = w.isMinimized; fullScreen = w.isFullScreen
+        minimized = w.isMinimized; fullScreen = w.isFullScreen; filePanel = w.isFilePanel
     }
 }
 

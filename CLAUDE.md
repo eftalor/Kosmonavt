@@ -23,8 +23,8 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
 - `KosmonavtCore` (pure, checked by `core-checks`): `LayoutTree` (split tree per Space: insert, remove, swap,
   resize, even splits, frames with gaps, a zoomed window's frame, make room for a window bigger than its tile; areas too small for their tiles give no frames),
   `ScreenOrder` (screens left to right, by direction), `Action` (13 hot-key actions and their default keys),
-  `Geometry`, `DropZones` (where a dragged window lands), `FilePanel` (which listed windows are an Open/Save
-  panel's), `Config` + `TOMLLite` (the settings file; shortcut strings; key collisions; border style).
+  `Geometry`, `DropZones` (where a dragged window lands), `FilePanel` (an Open/Save panel by its
+  Accessibility identifier), `Config` + `TOMLLite` (the settings file; shortcut strings; key collisions; border style).
 - App: `Manager` (trees per `SpaceKey` = display UUID + Space ID, adoption, floating rules, reconcile after Space
   and screen changes, keyboard actions, zoom per Space (⌃⌥Return; ⌃⌥F is Float and stays so, the user's call),
   retile, the focus border), `Screens` (cached until the screens change), `Border` (solid on tiled, dashed on
@@ -83,9 +83,10 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
   `fixed size` after drops and resizes, and it stopped tiling them. `retile` now sets the frame again and waits
   0.1 s before deciding a window keeps its own size.
 - **Open and Save panels are two windows** (the app's and the Open and Save Panel Service's, drawn over it). Tiling
-  one breaks it (a stray glass rectangle). `isFilePanel` floats a window the service's window mostly overlaps.
-  On the dev Mac (macOS 27.3) the service's window is listed as **off screen**: look at all its windows
-  (`FilePanel.frames` skips its 64x64 parked ones), not only on-screen ones.
+  one breaks it (a stray glass rectangle). They're recognised by AppKit's `AXIdentifier` "open-panel"/"save-panel"
+  (`FilePanel.isPanel`). Until 0.7 they were matched by position against the service's windows: that floated
+  document windows, because a panel's frame is often a tile's and the service's window stays listed there after
+  the panel closes.
 - New windows have an empty Space list for a moment, and their focus event arrives before they are known.
 - **Main-thread cost per window event:** `Screens.current()` is cached (cleared on a screen-parameters change, an
   unlock, and when a screen change settles); read Spaces once per pass (`showingKeys()`, `Private.displaySpaces()`),

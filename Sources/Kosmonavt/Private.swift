@@ -76,20 +76,5 @@ enum Private {
         return ids.map(\.uint64Value)
     }
 
-    /// Frames of the Open and Save Panel Service's windows. An app's Open or Save panel is two windows: the app's
-    /// own and the service's, drawn over it (listed as off screen on some systems). Resizing them breaks the panel.
-    /// The service's processes are looked up once per call, not once per window.
-    static func filePanelFrames() -> [CGRect] {
-        let service = Set(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.appkit.xpc.openAndSavePanelService")
-            .map(\.processIdentifier))
-        guard !service.isEmpty,
-              let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
-        let listed = list.compactMap { w -> FilePanel.ListedWindow? in
-            guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, service.contains(pid),
-                  let layer = w[kCGWindowLayer as String] as? Int,
-                  let b = w[kCGWindowBounds as String] as? NSDictionary, let f = CGRect(dictionaryRepresentation: b) else { return nil }
-            return FilePanel.ListedWindow(pid: pid, layer: layer, frame: f)
-        }
-        return FilePanel.frames(listed, service: service)
-    }
+
 }

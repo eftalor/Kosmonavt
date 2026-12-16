@@ -34,28 +34,12 @@ func reviewFixChecks() {
                "wider than the screen: pinned to its left edge")
 }
 
-/// Open and Save panels: another process draws over the app's window. Overlap ≥ half the larger one = the same panel.
+/// Open and Save panels: AppKit's identifiers for their windows, read through Accessibility.
 func filePanelChecks() {
-    // Measured on the dev Mac: TextEdit's Open panel window and the panel service's window over it.
-    let app = CGRect(x: 27, y: 44, width: 1866, height: 1014), service = CGRect(x: 8, y: 34, width: 1904, height: 1034)
-    check(Geometry.mostlyOverlap(app, service), "file panel: the service window over the app's panel")
-    check(!Geometry.mostlyOverlap(app, CGRect(x: 0, y: 580, width: 500, height: 500)), "file panel: a parked service window elsewhere")
-    check(!Geometry.mostlyOverlap(CGRect(x: 0, y: 0, width: 800, height: 600), CGRect(x: 700, y: 0, width: 800, height: 600)), "file panel: a neighbour touching the edge")
-    check(!Geometry.mostlyOverlap(.zero, .zero), "file panel: empty frames")
-}
-
-func filePanelWindowChecks() {
-    // Measured on the dev Mac (macOS 27.3): the service's window over TextEdit's Open panel is listed as off screen,
-    // next to 64x64 parked ones of the same service.
-    let panel = CGRect(x: -2666, y: 528, width: 948, height: 513)
-    let list: [FilePanel.ListedWindow] = [
-        .init(pid: 21082, layer: 0, frame: panel),                                        // off screen, still the panel
-        .init(pid: 21082, layer: 0, frame: CGRect(x: 0, y: 580, width: 64, height: 64)),   // parked
-        .init(pid: 999, layer: 0, frame: CGRect(x: 0, y: 0, width: 800, height: 600)),      // another app
-        .init(pid: 21082, layer: 3, frame: CGRect(x: 0, y: 0, width: 800, height: 600)),    // not a normal window
-    ]
-    checkEqual(FilePanel.frames(list, service: [837, 21082]), [panel], "file panel: the service's real windows, on screen or not")
-    checkEqual(FilePanel.frames(list, service: []), [], "file panel: no service running")
+    check(FilePanel.isPanel(identifier: "open-panel"), "file panel: Open")
+    check(FilePanel.isPanel(identifier: "save-panel"), "file panel: Save")
+    check(!FilePanel.isPanel(identifier: nil), "file panel: a window without an identifier")
+    check(!FilePanel.isPanel(identifier: "_NS:34"), "file panel: another identifier")
 }
 
 func zoomChecks() {
