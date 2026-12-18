@@ -26,6 +26,10 @@
 
 ---
 
+<p align="center">
+  <img src="docs/demo.gif" width="800" alt="Kosmonavt tiling a browser, a text note and a second browser window as they open, a calculator floating on top, then swapping two windows and zooming one with the keyboard">
+</p>
+
 Open a window and it takes its place next to the others. Drag it somewhere else and it lands where the preview
 shows. Switch Space and each one keeps its own layout. Kosmonavt is opinionated: it does a few things, picks
 sensible defaults, and stays out of the way.
