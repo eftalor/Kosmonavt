@@ -5,7 +5,6 @@
   </picture>
 </p>
 
-<h1 align="center">Kosmonavt</h1>
 
 <p align="center">
   <b>Windows tile the moment they open. No config file.</b><br>
