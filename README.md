@@ -113,12 +113,14 @@ Drag a tiled window: a translucent preview shows where it will land.
 | ⌃⌥← / ⌃⌥→       | Move the focused window to the screen on the left / right      |
 | ⌃⌥1 / 2 / 3     | Move it to screen 1, 2 or 3, counted from the left             |
 | ⌃⌥↑ / ⌃⌥↓       | Swap it with the window above / below                          |
+| ⌃⌥R             | Flip its split: side by side ↔ one above the other             |
 | ⌃⌥F             | Float it (back to its own size, centred), or tile it again     |
 | ⌃⌥Return        | Zoom: it fills its screen, or goes back to its tile            |
 | ⌃⌥=             | Even out the splits on this screen                             |
 | ⌃⌥T             | This screen: Tile ↔ Free                                       |
 | ⌃⌥⇧T            | Pause or resume everything                                     |
 | ⌃⌥B             | Focus border on or off                                         |
+| ⌃⌥H             | Show every shortcut (also in the menu: Keyboard Shortcuts…)    |
 
 A window moved to a busy screen splits its largest tile; on an empty screen it fills it. Screens showing a
 full-screen app are skipped, and a full-screen window leaves full screen first. Every shortcut can be changed in

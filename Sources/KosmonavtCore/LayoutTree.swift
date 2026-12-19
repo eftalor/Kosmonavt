@@ -79,6 +79,21 @@ public struct LayoutTree: Sendable, Equatable {
         if let r = root { root = reset(r) }
     }
 
+    /// The split holding `w` turns the other way: side by side ↔ one above the other. Its ratio stays, and so
+    /// does the order (first is left or top). False when `w` isn't in the tree or is alone.
+    public mutating func flipSplit(of w: WindowKey) -> Bool {
+        func flip(_ n: Node) -> Node? {
+            guard case .split(let h, let r, let a, let b) = n else { return nil }
+            if a == .leaf(w) || b == .leaf(w) { return .split(horizontal: !h, ratio: r, a, b) }
+            if let a2 = flip(a) { return .split(horizontal: h, ratio: r, a2, b) }
+            if let b2 = flip(b) { return .split(horizontal: h, ratio: r, a, b2) }
+            return nil
+        }
+        guard let r = root, let flipped = flip(r) else { return false }
+        root = flipped
+        return true
+    }
+
     /// Moves the nearest ancestor divider on each edge of `w` that changed.
     public mutating func resize(_ w: WindowKey, to newFrame: CGRect, area: CGRect, gap: CGFloat) {
         guard let old = frames(in: area, gap: gap)[w], let chain = ancestors(of: w, area: area, gap: gap) else { return }

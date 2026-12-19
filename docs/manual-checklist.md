@@ -18,6 +18,8 @@ changes how windows are tracked. "Expect" is what a person should see. Tick a li
 | [ ] | Click a floating window (MiniDeck, or one floated with ⌃⌥F) | A dashed border; it hides while the window moves and comes back when it stops |
 | [ ] | Open and Save panels (⌘O in TextEdit, Save in any app) | Keep their own size; no stray glass rectangle; a document window opened afterwards in the same spot tiles |
 | [ ] | ⌃⌥Return on a tiled window, then again | It fills its screen over the others, then goes back to its tile |
+| [ ] | Three tiled windows, close one so two are stacked, then ⌃⌥R twice | Side by side, then stacked again; other splits on the screen don't change |
+| [ ] | ⌃⌥H, then Esc; ⌃⌥H twice; the menu's Keyboard Shortcuts… then a click elsewhere | The list shows the keys in use (config changes included); each way closes it; the app you were in stays active |
 | [ ] | Drag windows onto each other several times | Every drop lands where the preview showed, on the first try |
 | [ ] | A typo in config.toml, then Reload Config | "Config error, line N" in the menu; the last working settings stay |
 

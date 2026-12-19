@@ -376,6 +376,10 @@ final class Manager {
             evenSplits()
         case .toggleZoom:
             toggleZoomFocused()
+        case .flipSplit:
+            flipSplitFocused()
+        case .showShortcuts:
+            break
         }
     }
 
@@ -533,6 +537,18 @@ final class Manager {
             self.retile(key, treeChanged: false)
             // Same queue as its new frame: raised over the others once it has it.
             if self.zoomed[key] == w.id, let watcher = self.tracker.appWatcher(w.app) { watcher.queue.async { w.focus() } }
+        }
+    }
+
+    /// ⌃⌥R: the focused window's split turns the other way (side by side ↔ one above the other).
+    private func flipSplitFocused() {
+        withFocused { w, _ in
+            guard self.running, let w, let key = self.keyOf[w.id], var tree = self.trees[key],
+                  tree.flipSplit(of: w.id) else { Log.info("flip: no split to flip"); return }
+            self.trees[key] = tree
+            self.zoomed[key] = nil
+            Log.info("flip split of \(w.id) on \(key)")
+            self.retile(key)
         }
     }
 

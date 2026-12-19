@@ -55,8 +55,8 @@ func configChecks() {
     checkEqual(kept.border.enabled, false, "state without a border line keeps config.toml's")
     checkEqual(kept.border.width, 3, "state never touches the border's look")
     checkEqual(Config.applyingState("gap = [[", to: offInConfig).border.width, 3, "unreadable state: config unchanged")
-    let b = Action.bindings(from: ["move_left": "ctrl+alt+h", "fly": "ctrl+x", "swap_up": "nonsense"])
-    checkEqual(b.keys[.moveLeft], KeyCombo(keyCode: 4, modifiers: 4096 | 2048), "a shortcut from the config")
+    let b = Action.bindings(from: ["move_left": "ctrl+alt+j", "fly": "ctrl+x", "swap_up": "nonsense"])
+    checkEqual(b.keys[.moveLeft], KeyCombo(keyCode: 38, modifiers: 4096 | 2048), "a shortcut from the config")
     checkEqual(b.keys[.swapUp], Action.defaults[.swapUp], "a bad entry keeps the default")
     checkEqual(b.bad, ["fly", "swap_up"], "bad entries listed")
 

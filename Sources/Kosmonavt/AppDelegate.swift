@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     let configFile = ConfigFile()
     private var badShortcuts: [String] = []
+    private var keys: [Action: KeyCombo] = [:]
     private var trustTimer: Timer?
     private(set) var trusted = false
     private var manager: Manager!
@@ -77,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         manager.loadScreenModes(c.screens)
         let (keys, bad) = Action.bindings(from: c.shortcuts)
         badShortcuts = bad
+        self.keys = keys
         for name in bad { Log.error("config: shortcut \(name) not used (not understood, or its keys are taken)") }
         HotKeys.register(keys) { [unowned self] action in self.hotKey(action) }
     }
@@ -152,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             warn.isEnabled = false
             menu.addItem(warn)
         }
+        menu.addItem(item("Keyboard Shortcuts…", #selector(showShortcuts)))
         menu.addItem(item("Open Config", #selector(openConfig)))
         menu.addItem(loginItem)
         menu.addItem(item("Reload Config", #selector(reloadConfig)))
@@ -167,12 +170,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return i
     }
 
+    @objc private func showShortcuts() { ShortcutsPanel.show(keys) }
     @objc private func grant() { Permissions.prompt() }
     @objc func togglePause() { paused.toggle() }
 
     /// Pause comes first and never waits on Accessibility (the emergency stop).
     private func hotKey(_ action: Action) {
         if action == .pauseAll { paused.toggle(); return }
+        if action == .showShortcuts { ShortcutsPanel.toggle(keys); return }   // works while paused too
         manager.perform(action)
     }
     @objc private func about() {
