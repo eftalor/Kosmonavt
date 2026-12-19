@@ -43,7 +43,8 @@ sensible defaults, and stays out of the way.
 - **macOS Spaces are your workspaces.** No virtual desktops of its own, nothing new to learn. Mission Control,
   swipes and full screen work as before, and each Space keeps its own layout.
 - **Dynamic tiling.** No layouts to pick or keys to press: a new window splits the focused tile, and when one
-  closes the others close the gap.
+  closes the others close the gap. If two windows end up stacked when you'd rather have them side by side, ⌃⌥R
+  flips their split.
 - **The mouse is first-class.** Drag a window onto another and a preview shows where it will land: swap, split,
   half a screen or a whole one. Resize by an edge and the neighbours make room.
 - **Several screens, one move.** Send a window to another screen with a key or a drag; that screen re-tiles.
@@ -150,7 +151,7 @@ radius = 12
 float = "dashed"                         # floating windows: "dashed", "solid" or "off"
 
 [shortcuts]
-move_left = "ctrl+alt+h"                 # change any shortcut, e.g. to vim-style keys
+move_left = "ctrl+alt+j"                 # change any shortcut; ⌃⌥H lists the keys in use
 ```
 
 A mistake keeps the last working settings, and the menu shows the line to fix. Tile/Free and the border on/off are
@@ -173,7 +174,7 @@ narrower pane layout in the app, gives it room.
 
 ## Status
 
-Early (0.7), and used every day. A menu of Spaces and windows comes in a later version. The design is in
+Early (0.8), and used every day. A menu of Spaces and windows comes in a later version. The design is in
 `docs/superpowers/specs/`. Bugs and ideas are welcome in [Issues](https://github.com/eftalor/Kosmonavt/issues).
 
 ## Build from source
