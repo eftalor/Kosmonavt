@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/logo.png" width="200" alt="Kosmonavt: a cosmonaut helmet with tiled windows in its visor">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo.svg" width="200" alt="Kosmonavt: a cosmonaut helmet with tiled windows in its visor">
+  </picture>
 </p>
 
 <h1 align="center">Kosmonavt</h1>
