@@ -5,8 +5,8 @@
 <h1 align="center">Kosmonavt</h1>
 
 <p align="center">
-  <b>A dynamic tiling window manager for macOS that works with the Mac you already know.</b><br>
-  Your own Spaces. Your mouse. No setup.
+  <b>Windows tile the moment they open. No config file.</b><br>
+  A dynamic tiling window manager for macOS that works with the Mac you already know: your own Spaces, your mouse.
 </p>
 
 <p align="center">
