@@ -21,7 +21,7 @@
 - [x] `7993ae0` **2. ל-retile אין ביטול ואין generation** (`Manager.swift:644-681`).
   הבלוק ישן עד 0.6 שנ' לכל חלון שמסרב (`:662-666`), תור עבודה מצטבר מחיל מסגרות ישנות, ו-`refusedTiles` (`:686`) רץ אחרי שהעץ כבר השתנה. טיפול ה-AX רץ על אותו תור (`WindowTracker.swift:156`).
   תיקון: `CancelFlag` לכל `SpaceKey` (`Mutex`), מונה generation, שמירה על `refusedTiles`, וניסיונות חוזרים דרך `queue.asyncAfter` עם קריאה חוזרת של המסגרת במקום `usleep`.
-- [ ] **3. `moveFocused` עושה `usleep` עד 3.8 שנ' על תור האפליקציה ביציאה ממסך מלא** (`Manager.swift:434-435`).
+- [x] `a47f33e` **3. `moveFocused` עושה `usleep` עד 3.8 שנ' על תור האפליקציה ביציאה ממסך מלא** (`Manager.swift:434-435`).
 
 ## בינוני
 

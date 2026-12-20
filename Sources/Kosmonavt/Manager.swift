@@ -49,6 +49,9 @@ final class Manager {
     var inFlight: Set<CGWindowID> = []
     /// The last reason logged for a floating window, so each reason is logged once.
     private var floatNoted: [CGWindowID: String] = [:]
+    /// `floatNoted` is pruned of closed windows when it grows past this (see `noteFloat`).
+    private var forgetAt = Manager.forgetAtLeast
+    private static let forgetAtLeast = 256
     private(set) var running = false
     let border = Border()
     /// From the config; ⌃⌥B flips `enabled` and reports it through `onBorderToggled` to be saved.
@@ -165,6 +168,10 @@ final class Manager {
         case .appTerminated(let pid):
             removeAll(ofApp: pid)
             if frontApp == pid { front = nil }
+            // Its windows' records (frame before tiling, floated by hand, float reason) once they're gone for good.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                MainActor.assumeIsolated { self?.forgetGoneWindows() }
+            }
         case .appHidden(let pid):
             removeAll(ofApp: pid)
             if frontApp == pid { front = nil }
@@ -255,10 +262,29 @@ final class Manager {
         updateBorder()
     }
 
+    /// Drops what's kept per window (across pause too) for windows the window server no longer has: an app that
+    /// quit sends no destroyed event for them, and helper windows keep their float reason after they close.
+    private func forgetGoneWindows() {
+        let ids = Set(floatNoted.keys).union(originalFrame.keys).union(userFloated)
+        guard !ids.isEmpty else { return }
+        let alive = Private.existingWindows(Array(ids))
+        guard !alive.isEmpty else { return }   // a failed read looks the same: keep everything rather than forget
+        let before = ids.count
+        floatNoted = floatNoted.filter { alive.contains($0.key) }
+        originalFrame = originalFrame.filter { alive.contains($0.key) }
+        userFloated.formIntersection(alive)
+        Log.info("forgot \(before - ids.intersection(alive).count) closed windows")
+    }
+
     func noteFloat(_ id: CGWindowID, _ why: String) {
         guard floatNoted[id] != why else { return }
         floatNoted[id] = why
         Log.info("float \(id): \(why)")
+        // Helper windows of an app that keeps running pile up here: drop the closed ones now and then.
+        if floatNoted.count > forgetAt {
+            forgetGoneWindows()
+            forgetAt = max(Self.forgetAtLeast, floatNoted.count * 2)
+        }
     }
 
     /// Adds a window to the tree of the Space it's on; returns the key, or nil if it floats.
