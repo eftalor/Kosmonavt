@@ -1,4 +1,5 @@
 import AppKit
+import Synchronization
 
 /// "Log windows": per screen and active Space, the standard windows (IDs and app names, never titles).
 @MainActor
@@ -41,9 +42,8 @@ enum Debug {
 }
 
 /// Lines per screen, collected from the apps' queues.
-private final class Lines: @unchecked Sendable {
-    private let lock = NSLock()
-    private var byScreen: [String: [String]] = [:]
-    func add(_ screen: String, _ line: String) { lock.lock(); byScreen[screen, default: []].append(line); lock.unlock() }
-    var all: [String: [String]] { lock.lock(); defer { lock.unlock() }; return byScreen }
+private final class Lines: Sendable {
+    private let byScreen = Mutex<[String: [String]]>([:])
+    func add(_ screen: String, _ line: String) { byScreen.withLock { $0[screen, default: []].append(line) } }
+    var all: [String: [String]] { byScreen.withLock { $0 } }
 }

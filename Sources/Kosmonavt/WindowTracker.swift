@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Synchronization
 
 /// What the tracker learned about a window, read on the app's queue (AX calls never run on main).
 struct WindowInfo: Sendable {
@@ -305,9 +306,8 @@ final class WindowTracker {
 }
 
 /// Thread-safe collector for the start-up window list.
-private final class Collected: @unchecked Sendable {
-    private let lock = NSLock()
-    private var items: [(AXWindow, WindowInfo, String?)] = []
-    func add(_ more: [(AXWindow, WindowInfo, String?)]) { lock.lock(); items += more; lock.unlock() }
-    var all: [(AXWindow, WindowInfo, String?)] { lock.lock(); defer { lock.unlock() }; return items }
+private final class Collected: Sendable {
+    private let items = Mutex<[(AXWindow, WindowInfo, String?)]>([])
+    func add(_ more: [(AXWindow, WindowInfo, String?)]) { items.withLock { $0 += more } }
+    var all: [(AXWindow, WindowInfo, String?)] { items.withLock { $0 } }
 }
