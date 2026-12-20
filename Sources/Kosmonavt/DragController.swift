@@ -129,6 +129,7 @@ extension Manager {
 
     /// False when the target tree has no tile left to split: nothing changes, and the caller sends it back.
     private func drop(_ id: CGWindowID, from source: SpaceKey, to key: SpaceKey, area: CGRect, _ t: DropTarget) -> Bool {
+        var moving: [CGWindowID] = [id]   // the windows changing display
         if key != source, case .swap(let other) = t, let sourceArea = screen(source.display)?.usable {
             // Across screens the two windows trade places: each takes the other's spot in the other's tree.
             guard var from = trees[source], var to = trees[key],
@@ -143,6 +144,7 @@ extension Manager {
             trees[source] = from
             trees[key] = to
             keyOf[other] = source
+            moving.append(other)
         } else {
             var to = trees[key] ?? LayoutTree()
             guard apply(t, to: &to, dragged: id, area: area) else {
@@ -160,9 +162,10 @@ extension Manager {
         zoomed[key] = nil
         keyOf[id] = key
         if key != source {
-            inFlight.insert(id)   // it changes display: reconcile leaves it alone until it has landed
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                MainActor.assumeIsolated { _ = self?.inFlight.remove(id) }
+            // They change display (both of them, for a swap): reconcile leaves them alone until they have landed.
+            inFlight.formUnion(moving)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, moving] in
+                MainActor.assumeIsolated { self?.inFlight.subtract(moving) }
             }
             retile(source)
         }
