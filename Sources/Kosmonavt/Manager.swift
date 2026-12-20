@@ -468,17 +468,28 @@ final class Manager {
             guard let watcher = self.tracker.appWatcher(w.app) else { return }
             self.inFlight.insert(w.id)
             Log.info("\(action.rawValue) \(w.id): leaving full screen")
-            watcher.queue.async {
+            let queue = watcher.queue
+            queue.async {
                 w.setFullScreen(false)
-                var waited = 0
-                while w.isFullScreen && waited < 30 { usleep(100_000); waited += 1 }
-                usleep(800_000)   // the exit animation
-                let after = WindowInfo(w)
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated { self.finishMove(w, after, to: to.uuid, action: action) }
+                Self.afterLeavingFullScreen(w, polls: 0, queue: queue) { after in
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { self.finishMove(w, after, to: to.uuid, action: action) }
+                    }
                 }
             }
         }
+    }
+
+    /// On the app's queue: waits (up to 3 s, looking every 0.1 s) until the window is out of full screen, then for
+    /// the exit animation (0.8 s), and reads it. The waits are scheduled, not slept, so the app's other window
+    /// events aren't held up meanwhile.
+    nonisolated private static func afterLeavingFullScreen(_ w: AXWindow, polls: Int, queue: DispatchQueue,
+                                                           then done: @escaping @Sendable (WindowInfo?) -> Void) {
+        if w.isFullScreen && polls < 30 {
+            queue.asyncAfter(deadline: .now() + 0.1) { afterLeavingFullScreen(w, polls: polls + 1, queue: queue, then: done) }
+            return
+        }
+        queue.asyncAfter(deadline: .now() + 0.8) { done(WindowInfo(w)) }
     }
 
     private func finishMove(_ w: AXWindow, _ info: WindowInfo?, to uuid: String, action: Action) {
