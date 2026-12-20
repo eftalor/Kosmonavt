@@ -29,7 +29,7 @@
   אותו דבר ב-drag עם `.fill` (`DropZones.swift:56-58`, `DragController.swift:133`). retile עם frames ריק לא עושה כלום ולא כותב ללוג.
   תיקון: `insert` מחזירה `Bool`, `place` בודקת אותה וקוראת ל-`noteFloat`, ו-`assertInvariants` ב-DEBUG.
   _בוצע: `insert` ו-`apply` מחזירות `Bool` ולא משנות את העץ כשנכשלו. `place` מציפה את החלון ("no room on its screen"). drop שנכשל חוזר ל-tile, ו-`finishMove` מזיז את החלון כצף. retile בלי frames כותב ללוג. `assertInvariants` (DEBUG) רץ בתחילת כל retile. נוספו בדיקות ב-`noRoomChecks`._
-- [ ] **5. דליפה ב-`floatNoted`** (`Manager.swift:131`). `appTerminated` (`:136-138`) לא מנקה את `originalFrame`/`userFloated`/`floatNoted`.
+- [x] `7665290` **5. דליפה ב-`floatNoted`** (`Manager.swift:131`). `appTerminated` (`:136-138`) לא מנקה את `originalFrame`/`userFloated`/`floatNoted`.
 - [ ] **6. `AppWatcher.handle` לא בודקת `stopped`** (`WindowTracker.swift:123`).
 - [ ] **7. `spaceChanged` כש-`Screens.current()` ריק** (`Manager.swift:295-297`) מוחקת את כל העצים. להוסיף guard.
 - [ ] **8. החלפה בין מסכים שמה ב-`inFlight` רק מזהה אחד** (`DragController.swift:121-127,137`), כך ש-reconcile עלול לפנות את החלון השני.

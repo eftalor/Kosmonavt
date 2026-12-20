@@ -123,8 +123,9 @@ final class AppWatcher: @unchecked Sendable {
 
     private func lookup(_ el: AXUIElement) -> AXWindow? { known.first { CFEqual($0.element, el) } }
 
-    /// Runs on `queue`.
+    /// Runs on `queue`. A callback that was already on its way when the watcher stopped is dropped.
     fileprivate func handle(_ name: String, _ el: AXUIElement) {
+        guard !stopped else { return }
         switch name {
         case kAXWindowCreatedNotification, kAXWindowDeminiaturizedNotification:
             guard let w = lookup(el) ?? AXWindow(app: pid, element: el), let info = WindowInfo(w) else { return }
