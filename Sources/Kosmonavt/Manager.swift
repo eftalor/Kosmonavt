@@ -262,12 +262,17 @@ final class Manager {
         return place(w, info, in: key, target: target) ? key : nil
     }
 
-    /// Inserts a window into a Space's tree and records it.
-    @discardableResult
+    /// Inserts a window into a Space's tree and records it. False when it can't (no screen, or no tile left to
+    /// split): it floats then, and isn't recorded.
     private func place(_ w: AXWindow, _ info: WindowInfo, in key: SpaceKey, target: CGWindowID?) -> Bool {
         guard let screen = screen(key.display) else { return false }
+        var tree = trees[key] ?? LayoutTree()
+        guard tree.insert(w.id, splitting: target, side: nil, area: screen.usable) else {
+            noteFloat(w.id, "no room on its screen")
+            return false
+        }
+        trees[key] = tree
         zoomed[key] = nil   // a new window in the layout: everyone back to their tiles
-        trees[key, default: LayoutTree()].insert(w.id, splitting: target, side: nil, area: screen.usable)
         windows[w.id] = w
         keyOf[w.id] = key
         if originalFrame[w.id] == nil { originalFrame[w.id] = info.frame }
@@ -464,8 +469,8 @@ final class Manager {
         inFlight.insert(w.id)
         let key = currentKey(for: uuid)
         if !Private.fullScreenDisplays().contains(uuid), !isFree(uuid),
-           wasTiled || floatReason(w.id, info, app: w.app, bundle: watcher.bundleID) == nil {
-            place(w, info, in: key, target: nil)   // splits the largest tile, or fills an empty screen
+           wasTiled || floatReason(w.id, info, app: w.app, bundle: watcher.bundleID) == nil,
+           place(w, info, in: key, target: nil) {   // splits the largest tile, or fills an empty screen
             retile(key)
             Log.info("\(action.rawValue) \(w.id) → \(key)")
         } else {
@@ -528,8 +533,8 @@ final class Manager {
                 }
                 guard let key = self.placeKey(info) else { return }
                 guard !self.isFree(key.display) else { Log.info("tile \(w.id) by hand: its screen is Free"); return }
+                guard self.place(w, info, in: key, target: nil) else { Log.info("tile \(w.id) by hand: can't, no room"); return }
                 self.userFloated.remove(w.id)
-                self.place(w, info, in: key, target: nil)
                 self.focused = w.id
                 self.retile(key)
             }
@@ -642,6 +647,7 @@ final class Manager {
 
     /// Applies the tree's frames to its windows, each app on its own queue. Only for a Space that's showing.
     func retile(_ key: SpaceKey, treeChanged: Bool = true) {
+        assertInvariants()
         // Whatever an earlier retile of this Space still has queued is out of date now.
         retiles[key]?.cancel.cancel()
         retiles[key] = nil
@@ -653,6 +659,7 @@ final class Manager {
         let usable = screen.usable
         if treeChanged { for id in tree.windows { fixedSize.remove(id); roomMade.remove(id) } }   // try every size again
         let frames = tree.frames(in: screen.usable, gap: gap, zoomed: zoomed[key])
+        if frames.isEmpty { Log.info("retile \(key): no room for \(tree.windows.count) tiles, windows stay where they are") }
         var byApp: [pid_t: [(AXWindow, CGRect)]] = [:]
         for (id, f) in frames where !fixedSize.contains(id) {
             if let w = windows[id] { byApp[w.app, default: []].append((w, f)) }
@@ -722,6 +729,31 @@ final class Manager {
             self.retrySizes(still, waits: waits.dropFirst(), usable: usable, key: key,
                             generation: generation, cancel: cancel, queue: queue)
         }
+    }
+
+    /// Debug builds: every managed window is in exactly the tree `keyOf` files it under, and every tree's windows are
+    /// managed. Checked at each retile, which follows every change to the trees.
+    func assertInvariants() {
+        #if DEBUG
+        var inTrees: [CGWindowID: SpaceKey] = [:]
+        var problems: [String] = []
+        for (key, tree) in trees {
+            for id in tree.windows {
+                if let other = inTrees[id] { problems.append("\(id) in \(other) and \(key)") }
+                inTrees[id] = key
+            }
+        }
+        if Set(windows.keys) != Set(inTrees.keys) {
+            problems.append("managed \(windows.keys.sorted()) but in trees \(inTrees.keys.sorted())")
+        }
+        for (id, key) in inTrees where keyOf[id] != key {
+            problems.append("\(id) in \(key) but filed under \(keyOf[id].map(\.description) ?? "nil")")
+        }
+        if Set(keyOf.keys) != Set(windows.keys) { problems.append("keyOf \(keyOf.keys.sorted()) ≠ managed") }
+        guard !problems.isEmpty else { return }
+        Log.error("invariants broken: \(problems.joined(separator: "; "))")
+        assertionFailure("Manager invariants broken: \(problems.joined(separator: "; "))")
+        #endif
     }
 
     nonisolated private func markSelfMovedFromQueue(_ ids: [CGWindowID]) {

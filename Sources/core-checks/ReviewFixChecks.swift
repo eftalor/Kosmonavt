@@ -42,6 +42,35 @@ func filePanelChecks() {
     check(!FilePanel.isPanel(identifier: "_NS:34"), "file panel: another identifier")
 }
 
+/// An area that can't fit its tiles has none to split: inserting fails and says so, and leaves the tree as it was.
+func noRoomChecks() {
+    let tiny = CGRect(x: 0, y: 0, width: 20, height: 20)
+    let area = CGRect(x: 0, y: 0, width: 1000, height: 600)
+    var empty = LayoutTree()
+    check(empty.insert(1, splitting: nil, side: nil, area: tiny), "no room: the first window always goes in")
+    var t = empty
+    check(!t.insert(2, splitting: nil, side: nil, area: tiny), "no room: insert reports failure")
+    checkEqual(t.windows, [1], "no room: tree unchanged after a failed insert")
+    check(!t.insert(2, splitting: 1, side: .right, area: tiny), "no room: insert with a target reports failure")
+
+    var two = LayoutTree()
+    two.insert(1, splitting: nil, side: nil, area: area)
+    two.insert(2, splitting: nil, side: nil, area: area)
+    var fill = two
+    check(!apply(.fill, to: &fill, dragged: 3, area: tiny), "no room: apply(.fill) of a new window fails")
+    checkEqual(fill, two, "no room: apply(.fill) leaves the tree unchanged")
+    var own = two
+    check(!apply(.split(2, .left), to: &own, dragged: 1, area: tiny), "no room: apply(.split) of its own window fails")
+    checkEqual(own, two, "no room: a failed split doesn't drop the dragged window")
+    checkEqual(previewFrame(for: .fill, tree: two, dragged: 3, area: tiny, gap: 0), nil, "no room: no preview")
+
+    var ok = two
+    check(apply(.split(2, .bottom), to: &ok, dragged: 3, area: area), "room: apply(.split) succeeds")
+    checkEqual(ok.windows, [1, 2, 3], "room: apply(.split) adds the window")
+    var alone = LayoutTree()
+    check(apply(.fill, to: &alone, dragged: 1, area: tiny), "fill an empty tree: always fits")
+}
+
 func zoomChecks() {
     let area = CGRect(x: 0, y: 0, width: 1000, height: 800)
     var tree = LayoutTree()

@@ -102,7 +102,7 @@ extension Manager {
             backToTile(d)                                                   // own spot, or nowhere to tile: back
             return
         }
-        drop(d.id, from: d.source, to: target.key, area: target.area, target.drop)
+        if !drop(d.id, from: d.source, to: target.key, area: target.area, target.drop) { backToTile(d) }
     }
 
     /// The dragged window goes back to its tile. One marked fixed size is skipped by `retile`, so it would stay
@@ -114,24 +114,37 @@ extension Manager {
         retile(d.source, treeChanged: false)
     }
 
-    private func drop(_ id: CGWindowID, from source: SpaceKey, to key: SpaceKey, area: CGRect, _ t: DropTarget) {
-        Log.info("drop \(id) on \(key): \(t)")
-        zoomed[source] = nil
-        zoomed[key] = nil
+    /// False when the target tree has no tile left to split: nothing changes, and the caller sends it back.
+    private func drop(_ id: CGWindowID, from source: SpaceKey, to key: SpaceKey, area: CGRect, _ t: DropTarget) -> Bool {
         if key != source, case .swap(let other) = t, let sourceArea = screen(source.display)?.usable {
             // Across screens the two windows trade places: each takes the other's spot in the other's tree.
-            trees[source]?.insert(other, splitting: id, side: nil, area: sourceArea)
-            trees[source]?.remove(id)
-            trees[key]?.insert(id, splitting: other, side: nil, area: area)
-            trees[key]?.remove(other)
+            guard var from = trees[source], var to = trees[key],
+                  from.insert(other, splitting: id, side: nil, area: sourceArea),
+                  to.insert(id, splitting: other, side: nil, area: area) else {
+                Log.info("drop \(id) on \(key): \(t), no room")
+                return false
+            }
+            Log.info("drop \(id) on \(key): \(t)")
+            from.remove(id)
+            to.remove(other)
+            trees[source] = from
+            trees[key] = to
             keyOf[other] = source
         } else {
+            var to = trees[key] ?? LayoutTree()
+            guard apply(t, to: &to, dragged: id, area: area) else {
+                Log.info("drop \(id) on \(key): \(t), no room")
+                return false
+            }
+            Log.info("drop \(id) on \(key): \(t)")
             if key != source {
                 trees[source]?.remove(id)
                 if trees[source]?.isEmpty == true { trees[source] = nil }
             }
-            apply(t, to: &trees[key, default: LayoutTree()], dragged: id, area: area)
+            trees[key] = to
         }
+        zoomed[source] = nil
+        zoomed[key] = nil
         keyOf[id] = key
         if key != source {
             inFlight.insert(id)   // it changes display: reconcile leaves it alone until it has landed
@@ -141,6 +154,7 @@ extension Manager {
             retile(source)
         }
         retile(key)
+        return true
     }
 
     /// Dropped on a Free screen: it leaves the layout and gets back its size from before it was first tiled, its

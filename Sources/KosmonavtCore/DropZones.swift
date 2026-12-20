@@ -40,23 +40,29 @@ public func previewFrame(for t: DropTarget, tree: LayoutTree, dragged: WindowKey
 }
 
 /// Puts the dragged window where the target says. A window from another tree is simply added; for `.swap` it
-/// then splits the target (a swap across screens is the caller's: it knows both trees).
-public func apply(_ t: DropTarget, to tree: inout LayoutTree, dragged: WindowKey, area: CGRect) {
-    let mine = tree.windows.contains(dragged)
+/// then splits the target (a swap across screens is the caller's: it knows both trees). False, and the tree
+/// unchanged, when the dragged window can't be added (no tile to split: see `LayoutTree.insert`).
+@discardableResult
+public func apply(_ t: DropTarget, to tree: inout LayoutTree, dragged: WindowKey, area: CGRect) -> Bool {
+    var copy = tree
+    let mine = copy.windows.contains(dragged)
+    var ok = true
     switch t {
-    case .stay: if !mine { tree.insert(dragged, splitting: nil, side: nil, area: area) }
+    case .stay: if !mine { ok = copy.insert(dragged, splitting: nil, side: nil, area: area) }
     case .swap(let other):
-        if mine { tree.swap(dragged, other) } else { tree.insert(dragged, splitting: other, side: nil, area: area) }
+        if mine { copy.swap(dragged, other) } else { ok = copy.insert(dragged, splitting: other, side: nil, area: area) }
     case .split(let other, let side):
-        tree.remove(dragged)
-        tree.insert(dragged, splitting: other, side: side, area: area)
+        copy.remove(dragged)
+        ok = copy.insert(dragged, splitting: other, side: side, area: area)
     case .screenEdge(let side):
-        tree.remove(dragged)
-        tree.insertAtScreenEdge(dragged, side: side)
+        copy.remove(dragged)
+        copy.insertAtScreenEdge(dragged, side: side)
     case .fill:
-        tree.remove(dragged)
-        tree.insert(dragged, splitting: nil, side: nil, area: area)
+        copy.remove(dragged)
+        ok = copy.insert(dragged, splitting: nil, side: nil, area: area)
     case .free:
-        tree.remove(dragged)
+        copy.remove(dragged)
     }
+    if ok { tree = copy }
+    return ok
 }

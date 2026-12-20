@@ -31,12 +31,16 @@ public struct LayoutTree: Sendable, Equatable {
 
     public var isEmpty: Bool { root == nil }
 
-    public mutating func insert(_ w: WindowKey, splitting target: WindowKey?, side: Side?, area: CGRect) {
-        guard root != nil else { root = .leaf(w); return }
+    /// Splits `target` (or, when it's missing, the largest tile) to add `w`. False, and the tree unchanged, when
+    /// there's no tile to split: the area can't fit the tiles it has (`frames` is empty).
+    @discardableResult
+    public mutating func insert(_ w: WindowKey, splitting target: WindowKey?, side: Side?, area: CGRect) -> Bool {
+        guard root != nil else { root = .leaf(w); return true }
         let all = frames(in: area, gap: 0)
-        guard let t = target.flatMap({ all[$0] != nil ? $0 : nil }) ?? largest(in: area), let f = all[t] else { return }
+        guard let t = target.flatMap({ all[$0] != nil ? $0 : nil }) ?? largest(in: area), let f = all[t] else { return false }
         let s = side ?? (f.width >= f.height ? .right : .bottom)
         root = Self.replace(root!, leaf: t, with: Self.pair(.leaf(w), .leaf(t), newSide: s))
+        return true
     }
 
     public mutating func insertAtScreenEdge(_ w: WindowKey, side: Side) {
