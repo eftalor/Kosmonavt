@@ -166,6 +166,8 @@ final class WindowTracker {
     private var watchers: [pid_t: AppWatcher] = [:]
     private let onEvent: (TrackerEvent) -> Void
     private var observers: [NSObjectProtocol] = []
+    /// The snapshots waiting for each watcher's queued read (see `snapshot`). Touched only on main.
+    private var snapshotWaiters: [ObjectIdentifier: [(Collected, DispatchGroup)]] = [:]
 
     init(onEvent: @escaping (TrackerEvent) -> Void) { self.onEvent = onEvent }
 
@@ -236,10 +238,26 @@ final class WindowTracker {
 
     /// Every app's windows now, delivered on main once all apps answered or after 1 s, whichever is first:
     /// a hung app (or one with a backlog of frame changes) is left out rather than holding everyone up.
+    /// An app whose last snapshot hasn't run yet (hung, or busy) isn't asked again: this one waits for that read too,
+    /// so snapshots don't pile up on its queue.
     func snapshot(_ done: @escaping @MainActor ([(AXWindow, WindowInfo, String?)]) -> Void) {
         let group = DispatchGroup()
         let collected = Collected()
-        for w in watchers.values { w.queue.async(group: group) { collected.add(w.snapshot()) } }
+        for w in watchers.values {
+            let id = ObjectIdentifier(w)
+            group.enter()   // left when that app's read arrives (its block always runs; a stopped watcher reads none)
+            if snapshotWaiters[id] != nil { snapshotWaiters[id]?.append((collected, group)); continue }
+            snapshotWaiters[id] = [(collected, group)]
+            w.queue.async {
+                let found = w.snapshot()
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        for (c, g) in self.snapshotWaiters.removeValue(forKey: id) ?? [] { c.add(found); g.leave() }
+                        withExtendedLifetime(w) {}   // its identifier can't be reused before its entry is gone
+                    }
+                }
+            }
+        }
         let once = Once()
         let finish: @MainActor @Sendable () -> Void = { if once.first() { done(collected.all) } }
         group.notify(queue: .main, execute: finish)
