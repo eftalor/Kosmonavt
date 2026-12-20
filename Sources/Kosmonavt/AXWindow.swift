@@ -3,6 +3,11 @@ import ApplicationServices
 import KosmonavtCore
 
 /// One window, through Accessibility. Every call has a 0.5 s timeout; never call on the main thread.
+///
+/// `@unchecked Sendable`: only `AXUIElement` isn't Sendable to the compiler. It's an immutable reference to a UI
+/// element in another process (no state of ours behind it, set once in `init`), its retain count is atomic like any
+/// CF object's, and every call through it is a message to the app. So a copy can go from main to an app's queue and
+/// back. Kosmonavt makes the calls for one app on that app's serial queue, for its own ordering, not for safety.
 struct AXWindow: @unchecked Sendable {
     let app: pid_t
     let id: CGWindowID

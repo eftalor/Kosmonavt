@@ -48,7 +48,7 @@
 - [x] `7a71ba3` **14. `Collected`/`Lines` עם `NSLock`**: להעביר ל-`Mutex`/`OSAllocatedUnfairLock`.
 - [ ] **15. `main.async` + `assumeIsolated` בערך 20 פעם**: helper בשם `onMain`.
   _דולג: refactor מכני בלי תיקון. ההעדפה כרגע היא לתיקוני נכונות, ושינוי בכ-20 מקומות מגדיל את ה-diff של 0.8.1 בלי תועלת למשתמש._
-- [ ] **16. `Debug.swift:25-28`**: משתנה שנלכד ב-closure `@Sendable`. להשתמש ב-`Once`.
+- [x] `8d075e2` **16. `Debug.swift:25-28`**: משתנה שנלכד ב-closure `@Sendable`. להשתמש ב-`Once`.
 - [ ] **17. swift-tools 6.0, language mode v6.**
   _דולג: ב-language mode 6 מתווספות בדיקות בידוד בזמן ריצה (closure מסומן `@MainActor` שנקרא מחוץ ל-main קורס). callbacks של AX, NotificationCenter ו-CGS מגיעים מכמה threads, ו-build לא יכול לבדוק את זה. צריך מעבר עם האפליקציה רצה._
 - [ ] **18. לתעד למה `AXWindow` בטוח כ-`Sendable`.**
