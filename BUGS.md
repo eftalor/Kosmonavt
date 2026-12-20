@@ -57,12 +57,14 @@
 
 - [x] `1de9d58` **19. `@_silgen_name`** (`Private.swift:8-15`) הוא calling convention לא נתמך. להעביר ל-target של C.
 - [x] `638e892` **20. `CFRunLoopAddSource` עם `.defaultMode`** (`WindowTracker.swift:70`): להחליף ב-`.commonModes`.
-- [ ] **21. `AXWindow.attr`** (`AXWindow.swift:72-76`): לבדוק `CFGetTypeID`.
+- [x] `e5aff8c` **21. `AXWindow.attr`** (`AXWindow.swift:72-76`): לבדוק `CFGetTypeID`.
 - [~] **22. `WindowInfo.init`** (`WindowTracker.swift:13-17`): 7–8 קריאות IPC לכל חלון. להשתמש ב-`AXUIElementCopyMultipleAttributeValues` ולקצר לפי subrole.
   _חלקי: הקיצור לפי subrole בוצע ב-`7d1cc24`. חלון שאינו standard חוסך 3 קריאות, ו-`fullScreen` עדיין נקרא כי `moveFocused` צריך אותו._
   _דולג: האיחוד ל-`AXUIElementCopyMultipleAttributeValues`. הפענוח תלוי במה שכל אפליקציה מחזירה (placeholder של `kAXValueAXErrorType` לתכונה חסרה, אפליקציות Java/Electron). פענוח שגוי של המיקום או הגודל מבטל את כל ה-tiling, ו-build + core-checks לא יכולים לבדוק את זה. צריך לבדוק עם האפליקציה רצה מול כמה אפליקציות._
 - [ ] **23. `AXWindow.focus`** (`:69`): לקרוא ל-`activate` רק אם נכשל.
+  _דולג: `activate()` נשאר בכוונה כניסיון שני (ההערה ב-`focus`): מאז macOS 14 אפליקציה שאינה פעילה עלולה לקבל סירוב, וגם `AXFrontmost` לא תמיד מביא את האפליקציה קדימה, אפילו כשהוא מחזיר `.success`. צריך לבדוק עם האפליקציה רצה (מעבר בין מסכים, ⌃⌥Return) לפני שמוותרים עליו._
 - [ ] **24. `Border.show`**: לדלג על order (`Border.swift:50`).
+  _דולג: ה-order בשינוי מסגרת בלבד הוא מה שמחזיר את המסגרת מעל החלון אחרי ⌃⌥Return (zoom מזיז את החלון ומעלה אותו קדימה באותו צעד, וה-id לא משתנה). דילוג עליו ישאיר את המסגרת מתחת לחלון. צריך לבדוק עם האפליקציה רצה, או לעשות order רק כשסדר החלונות השתנה._
 
 ## ביצועים
 
@@ -88,3 +90,5 @@
 
 **הערה (2026-12-20):** פריט 1 נבנה, עבר את `core-checks` ונכנס ב-`5a587e5`.
 בסשן ההמשך היו זמינים רק `swift build`, `swift run core-checks` ו-git. את `scripts/b.sh` (בדיקת אפס אזהרות) לא היה אפשר להריץ, ולכן צריך להריץ אותו ידנית על כל ה-commits מכאן והלאה.
+
+**הערה (2026-12-20, סשן שלישי):** פריטים 3, 5–12, 14, 16, 18–21 ו-25–29 תוקנו, ופריטים 22 ו-30 תוקנו בחלקם. כל תיקון נבנה (debug, ופריט 19 גם release) ועבר `core-checks`. בפלט ה-build לא היו אזהרות מלבד `ld: search path ... not found` של סביבת ה-Command Line Tools. כל התיקונים לא נבדקו עם האפליקציה רצה. לפני שחרור כדאי לנסות ידנית: Space switch, גרירה בין מסכים (כולל swap), יציאה ממסך מלא עם ⌃⌥←/→, סגירת אפליקציה, ואת ה-build של x86_64 ב-`build.sh` (פריט 19 הוסיף target של C).
