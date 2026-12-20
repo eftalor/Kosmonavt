@@ -23,13 +23,13 @@ struct AXWindow: @unchecked Sendable {
     static func all(ofApp pid: pid_t) -> [AXWindow] {
         let appEl = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(appEl, 0.5)
-        guard let els: [AXUIElement] = attr(appEl, kAXWindowsAttribute) else { return [] }
+        guard let els = elements(appEl, kAXWindowsAttribute) else { return [] }
         return els.compactMap { AXWindow(app: pid, element: $0) }
     }
 
     func frame() -> CGRect? {
-        guard let p: AXValue = Self.attr(element, kAXPositionAttribute),
-              let s: AXValue = Self.attr(element, kAXSizeAttribute) else { return nil }
+        guard let p = Self.value(element, kAXPositionAttribute, .cgPoint),
+              let s = Self.value(element, kAXSizeAttribute, .cgSize) else { return nil }
         var pt = CGPoint.zero, sz = CGSize.zero
         guard AXValueGetValue(p, .cgPoint, &pt), AXValueGetValue(s, .cgSize, &sz) else { return nil }
         return CGRect(origin: pt, size: sz)
@@ -74,9 +74,36 @@ struct AXWindow: @unchecked Sendable {
         DispatchQueue.main.async { NSRunningApplication(processIdentifier: app)?.activate() }
     }
 
+    /// An attribute bridged to a Swift type (`String`, `Bool`), where `as?` checks the type. Not for CF types
+    /// (`AXValue`, `AXUIElement`): a cast to one of those always succeeds, so those have their own readers below.
     static func attr<T>(_ el: AXUIElement, _ name: String) -> T? {
+        raw(el, name) as? T
+    }
+
+    /// An attribute that's a UI element (an app's focused window), or nil if the app gave something else.
+    static func element(_ el: AXUIElement, _ name: String) -> AXUIElement? {
+        guard let v = raw(el, name), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        return (v as! AXUIElement)
+    }
+
+    /// An attribute that's a list of UI elements (an app's windows); anything else in the list is left out.
+    static func elements(_ el: AXUIElement, _ name: String) -> [AXUIElement]? {
+        guard let v = raw(el, name), CFGetTypeID(v) == CFArrayGetTypeID() else { return nil }
+        return ((v as! CFArray) as [AnyObject]).compactMap {
+            CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil
+        }
+    }
+
+    /// An attribute that's an `AXValue` of the given type (a position or a size), or nil.
+    static func value(_ el: AXUIElement, _ name: String, _ type: AXValueType) -> AXValue? {
+        guard let v = raw(el, name), CFGetTypeID(v) == AXValueGetTypeID() else { return nil }
+        let value = v as! AXValue
+        return AXValueGetType(value) == type ? value : nil
+    }
+
+    private static func raw(_ el: AXUIElement, _ name: String) -> CFTypeRef? {
         var v: CFTypeRef?
         guard AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success else { return nil }
-        return v as? T
+        return v
     }
 }

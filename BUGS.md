@@ -56,7 +56,7 @@
 ## AppKit / AX
 
 - [x] `1de9d58` **19. `@_silgen_name`** (`Private.swift:8-15`) הוא calling convention לא נתמך. להעביר ל-target של C.
-- [ ] **20. `CFRunLoopAddSource` עם `.defaultMode`** (`WindowTracker.swift:70`): להחליף ב-`.commonModes`.
+- [x] `638e892` **20. `CFRunLoopAddSource` עם `.defaultMode`** (`WindowTracker.swift:70`): להחליף ב-`.commonModes`.
 - [ ] **21. `AXWindow.attr`** (`AXWindow.swift:72-76`): לבדוק `CFGetTypeID`.
 - [~] **22. `WindowInfo.init`** (`WindowTracker.swift:13-17`): 7–8 קריאות IPC לכל חלון. להשתמש ב-`AXUIElementCopyMultipleAttributeValues` ולקצר לפי subrole.
   _חלקי: הקיצור לפי subrole בוצע ב-`7d1cc24`. חלון שאינו standard חוסך 3 קריאות, ו-`fullScreen` עדיין נקרא כי `moveFocused` צריך אותו._

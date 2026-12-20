@@ -82,7 +82,7 @@ final class AppWatcher: @unchecked Sendable {
 
     /// The app's focused window (on `queue`), watched from now on.
     func focusedWindow() -> AXWindow? {
-        guard !stopped, let el: AXUIElement = AXWindow.attr(appElement, kAXFocusedWindowAttribute) else { return nil }
+        guard !stopped, let el = AXWindow.element(appElement, kAXFocusedWindowAttribute) else { return nil }
         guard let w = lookup(el) ?? AXWindow(app: pid, element: el) else { return nil }
         watch(w)
         return w
