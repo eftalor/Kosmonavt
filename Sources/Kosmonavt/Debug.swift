@@ -23,10 +23,9 @@ enum Debug {
                 }
             }
         }
-        var done = false
+        let once = Once()
         let finish: @MainActor @Sendable () -> Void = {
-            guard !done else { return }
-            done = true
+            guard once.first() else { return }
             let active = Private.activeSpaces()
             let all = lines.all
             Log.info("windows:")

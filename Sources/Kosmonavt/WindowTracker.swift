@@ -148,7 +148,7 @@ final class AppWatcher: @unchecked Sendable {
 
 /// True the first time it's asked, on main: whichever of "all answered" and the deadline comes first wins.
 @MainActor
-private final class Once: Sendable {
+final class Once: Sendable {
     private var done = false
     func first() -> Bool { defer { done = true }; return !done }
 }
