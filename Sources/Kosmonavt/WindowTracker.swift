@@ -50,9 +50,6 @@ final class AppWatcher: @unchecked Sendable {
         AXUIElementSetMessagingTimeout(appElement, 0.5)
     }
 
-    /// Registers for notifications and returns the app's current windows (on `queue`).
-    func start() -> [(AXWindow, WindowInfo, String?)] { tryStart() ?? [] }
-
     /// Starts watching; nil when the app isn't ready for Accessibility yet (just launched), so the caller retries.
     /// `lastTry`: an app that still refuses the window-created notification is managed anyway (its windows tile;
     /// new ones are found at the next Space switch or focus change), as before retries existed.
@@ -214,7 +211,11 @@ final class WindowTracker {
         let collected = Collected()
         for app in apps {
             let w = makeWatcher(pid: app.processIdentifier, bundleID: app.bundleIdentifier)
-            w.queue.async(group: group) { collected.add(w.start()) }
+            let pid = app.processIdentifier
+            // Not ready for Accessibility yet: retry like a newly launched app (its windows arrive as `.created`).
+            w.queue.async(group: group) {
+                if let found = w.tryStart() { collected.add(found) } else { self.begin(w, pid: pid, attempt: 0) }
+            }
         }
         // Same deadline idea as snapshot, longer for a cold start: a hung app's windows come later,
         // at the next reconcile.
