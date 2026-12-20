@@ -72,7 +72,8 @@ final class AppWatcher: @unchecked Sendable {
         }
         observer = obs
         AXObserverAddNotification(obs, appElement, kAXFocusedWindowChangedNotification as CFString, me)
-        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
+        // Common modes: events also arrive while a menu is open (Kosmonavt's own), not only once it closes.
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
         return AXWindow.all(ofApp: pid).compactMap { w in
             watch(w)
             return WindowInfo(w).map { (w, $0, bundleID) }
@@ -106,7 +107,7 @@ final class AppWatcher: @unchecked Sendable {
             self.observer = nil
             nonisolated(unsafe) let o = obs
             DispatchQueue.main.async {
-                CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode)
+                CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .commonModes)
                 withExtendedLifetime(self) {}
             }
         }
