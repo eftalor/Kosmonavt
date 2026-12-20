@@ -10,10 +10,17 @@ struct WindowInfo: Sendable {
     let fullScreen: Bool
     let filePanel: Bool
 
+    /// Anything but a standard window (popovers, sheets, tooltips: most windows created) floats for that alone, so
+    /// what else would float it isn't asked for: three Accessibility calls fewer each. `fullScreen` is still read
+    /// (moving the focused window checks it).
     init?(_ w: AXWindow) {
         guard let f = w.frame() else { return nil }
-        frame = f; standard = w.isStandard; resizable = w.isResizable
-        minimized = w.isMinimized; fullScreen = w.isFullScreen; filePanel = w.isFilePanel
+        frame = f; standard = w.isStandard; fullScreen = w.isFullScreen
+        if standard {
+            resizable = w.isResizable; minimized = w.isMinimized; filePanel = w.isFilePanel
+        } else {
+            resizable = false; minimized = false; filePanel = false
+        }
     }
 }
 

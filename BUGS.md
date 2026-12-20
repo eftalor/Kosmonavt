@@ -25,9 +25,10 @@
 
 ## בינוני
 
-- [ ] **4. `LayoutTree.insert` נכשלת בשקט** (`LayoutTree.swift:36-37`) כש-frames הוא `[:]`, ו-`Manager.place` (`:257-259`) רושמת את החלון בכל זאת: חלון מנוהל שלא נמצא בעץ.
+- [x] `3b5db94` **4. `LayoutTree.insert` נכשלת בשקט** (`LayoutTree.swift:36-37`) כש-frames הוא `[:]`, ו-`Manager.place` (`:257-259`) רושמת את החלון בכל זאת: חלון מנוהל שלא נמצא בעץ.
   אותו דבר ב-drag עם `.fill` (`DropZones.swift:56-58`, `DragController.swift:133`). retile עם frames ריק לא עושה כלום ולא כותב ללוג.
   תיקון: `insert` מחזירה `Bool`, `place` בודקת אותה וקוראת ל-`noteFloat`, ו-`assertInvariants` ב-DEBUG.
+  _בוצע: `insert` ו-`apply` מחזירות `Bool` ולא משנות את העץ כשנכשלו. `place` מציפה את החלון ("no room on its screen"). drop שנכשל חוזר ל-tile, ו-`finishMove` מזיז את החלון כצף. retile בלי frames כותב ללוג. `assertInvariants` (DEBUG) רץ בתחילת כל retile. נוספו בדיקות ב-`noRoomChecks`._
 - [ ] **5. דליפה ב-`floatNoted`** (`Manager.swift:131`). `appTerminated` (`:136-138`) לא מנקה את `originalFrame`/`userFloated`/`floatNoted`.
 - [ ] **6. `AppWatcher.handle` לא בודקת `stopped`** (`WindowTracker.swift:123`).
 - [ ] **7. `spaceChanged` כש-`Screens.current()` ריק** (`Manager.swift:295-297`) מוחקת את כל העצים. להוסיף guard.
@@ -54,7 +55,9 @@
 - [ ] **19. `@_silgen_name`** (`Private.swift:8-15`) הוא calling convention לא נתמך. להעביר ל-target של C.
 - [ ] **20. `CFRunLoopAddSource` עם `.defaultMode`** (`WindowTracker.swift:70`): להחליף ב-`.commonModes`.
 - [ ] **21. `AXWindow.attr`** (`AXWindow.swift:72-76`): לבדוק `CFGetTypeID`.
-- [ ] **22. `WindowInfo.init`** (`WindowTracker.swift:13-17`): 7–8 קריאות IPC לכל חלון. להשתמש ב-`AXUIElementCopyMultipleAttributeValues` ולקצר לפי subrole.
+- [~] **22. `WindowInfo.init`** (`WindowTracker.swift:13-17`): 7–8 קריאות IPC לכל חלון. להשתמש ב-`AXUIElementCopyMultipleAttributeValues` ולקצר לפי subrole.
+  _חלקי: הקיצור לפי subrole בוצע (commit בשורה הבאה של הפריט). חלון שאינו standard חוסך 3 קריאות, ו-`fullScreen` עדיין נקרא כי `moveFocused` צריך אותו._
+  _דולג: האיחוד ל-`AXUIElementCopyMultipleAttributeValues`. הפענוח תלוי במה שכל אפליקציה מחזירה (placeholder של `kAXValueAXErrorType` לתכונה חסרה, אפליקציות Java/Electron). פענוח שגוי של המיקום או הגודל מבטל את כל ה-tiling, ו-build + core-checks לא יכולים לבדוק את זה. צריך לבדוק עם האפליקציה רצה מול כמה אפליקציות._
 - [ ] **23. `AXWindow.focus`** (`:69`): לקרוא ל-`activate` רק אם נכשל.
 - [ ] **24. `Border.show`**: לדלג על order (`Border.swift:50`).
 
