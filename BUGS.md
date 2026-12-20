@@ -33,7 +33,7 @@
 - [x] `fb9ea20` **6. `AppWatcher.handle` לא בודקת `stopped`** (`WindowTracker.swift:123`).
 - [x] `d217322` **7. `spaceChanged` כש-`Screens.current()` ריק** (`Manager.swift:295-297`) מוחקת את כל העצים. להוסיף guard.
 - [x] `50e0376` **8. החלפה בין מסכים שמה ב-`inFlight` רק מזהה אחד** (`DragController.swift:121-127,137`), כך ש-reconcile עלול לפנות את החלון השני.
-- [ ] **9. `currentKey` מחזירה `space:0`** (`Manager.swift:174`), והעץ הזה אף פעם לא מוחל.
+- [x] `a9ba272` **9. `currentKey` מחזירה `space:0`** (`Manager.swift:174`), והעץ הזה אף פעם לא מוחל.
 
 ## נמוך
 

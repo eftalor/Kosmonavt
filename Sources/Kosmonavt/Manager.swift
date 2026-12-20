@@ -99,6 +99,7 @@ final class Manager {
         endDrag()
         heldRetiles = []
         trees = [:]; windows = [:]; keyOf = [:]; fixedSize = []; needsApply = []; focused = nil; front = nil; inFlight = []; floatNoted = [:]; zoomed = [:]
+        roomMade = []; selfMoved = [:]
         showingCache = nil
         updateBorder()
         if running {
