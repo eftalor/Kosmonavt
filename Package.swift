@@ -10,7 +10,9 @@ let package = Package(
     targets: [
         // Pure logic (layout tree, drop zones, screen order, config): no AppKit, checked by core-checks.
         .target(name: "KosmonavtCore", path: "Sources/KosmonavtCore", swiftSettings: strict),
-        .executableTarget(name: "Kosmonavt", dependencies: ["KosmonavtCore"],
+        // C declarations of the private window server and Accessibility calls (Private.swift).
+        .target(name: "KosmonavtPrivate", path: "Sources/KosmonavtPrivate"),
+        .executableTarget(name: "Kosmonavt", dependencies: ["KosmonavtCore", "KosmonavtPrivate"],
                           path: "Sources/Kosmonavt", swiftSettings: strict),
         // Neither XCTest nor Swift Testing builds with only the Command Line Tools: plain checks instead.
         .executableTarget(name: "core-checks", dependencies: ["KosmonavtCore"],

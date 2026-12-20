@@ -3,16 +3,7 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 import KosmonavtCore
-
-// Private calls that every macOS window manager relies on. Declared by symbol name.
-@_silgen_name("_AXUIElementGetWindow")
-private func _AXUIElementGetWindow(_ el: AXUIElement, _ id: UnsafeMutablePointer<CGWindowID>) -> AXError
-@_silgen_name("CGSMainConnectionID")
-private func CGSMainConnectionID() -> Int32
-@_silgen_name("CGSCopyManagedDisplaySpaces")
-private func CGSCopyManagedDisplaySpaces(_ cid: Int32) -> CFArray?
-@_silgen_name("CGSCopySpacesForWindows")
-private func CGSCopySpacesForWindows(_ cid: Int32, _ mask: Int32, _ windows: CFArray) -> CFArray?
+import KosmonavtPrivate   // the private calls, declared in C
 
 enum Private {
     static func windowID(of el: AXUIElement) -> CGWindowID? {

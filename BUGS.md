@@ -51,7 +51,7 @@
 - [x] `8d075e2` **16. `Debug.swift:25-28`**: משתנה שנלכד ב-closure `@Sendable`. להשתמש ב-`Once`.
 - [ ] **17. swift-tools 6.0, language mode v6.**
   _דולג: ב-language mode 6 מתווספות בדיקות בידוד בזמן ריצה (closure מסומן `@MainActor` שנקרא מחוץ ל-main קורס). callbacks של AX, NotificationCenter ו-CGS מגיעים מכמה threads, ו-build לא יכול לבדוק את זה. צריך מעבר עם האפליקציה רצה._
-- [ ] **18. לתעד למה `AXWindow` בטוח כ-`Sendable`.**
+- [x] `66d1cd5` **18. לתעד למה `AXWindow` בטוח כ-`Sendable`.**
 
 ## AppKit / AX
 
