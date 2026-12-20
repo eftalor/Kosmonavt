@@ -1,0 +1,80 @@
+# BUGS — רשימת עבודה
+
+מקור: סקירת קוד של אביחי (סוקר Swift בכיר), 2026-12-20.
+סדר העבודה: חמשת הראשונים (TOP5) קודם, תיקון אחד לכל commit, `swift run core-checks` ו-`scripts/b.sh` (אפס אזהרות) אחרי כל תיקון.
+בלי שינוי התנהגות מעבר לתיקון עצמו. סימון: `[x]` + hash של ה-commit כשהפריט סגור.
+
+## TOP5 (קודם כול)
+
+1. ניסיון חוזר ל-watcher של אפליקציות שכבר רצות בהפעלה (פריט 1).
+2. ביטול ו-generation ל-retile (פריט 2).
+3. `LayoutTree.insert` מחזירה `Bool` + בדיקת אינווריאנט (פריט 4).
+4. פחות קריאות IPC (פריטים 22, 25–29).
+5. הוצאת ליבת `TilingState` ל-`KosmonavtCore` + fuzz (פריט 30).
+
+## קריטי
+
+- [x] `5a587e5` **1. אפליקציה שכבר רצה בהפעלה עלולה לא לקבל AX observer לעולם.**
+  `AppWatcher.start()` מחזירה `tryStart() ?? []` (`WindowTracker.swift:54`), ו-`WindowTracker.start()` לא מנסה שוב (`:217`).
+  ה-observer נשאר nil, `watch()` (`:111`) יוצאת מיד, ואף אירוע לא מגיע. המסלול של אפליקציה שהופעלה אחר כך (`begin`, `:256`) כן מנסה שוב, וההפעלה הראשונית לא.
+  תיקון: כשנכשל, לקרוא ל-`begin(w, pid:, attempt: 0)`; למחוק את `start()` שבולעת את ה-nil.
+- [x] `7993ae0` **2. ל-retile אין ביטול ואין generation** (`Manager.swift:644-681`).
+  הבלוק ישן עד 0.6 שנ' לכל חלון שמסרב (`:662-666`), תור עבודה מצטבר מחיל מסגרות ישנות, ו-`refusedTiles` (`:686`) רץ אחרי שהעץ כבר השתנה. טיפול ה-AX רץ על אותו תור (`WindowTracker.swift:156`).
+  תיקון: `CancelFlag` לכל `SpaceKey` (`Mutex`), מונה generation, שמירה על `refusedTiles`, וניסיונות חוזרים דרך `queue.asyncAfter` עם קריאה חוזרת של המסגרת במקום `usleep`.
+- [ ] **3. `moveFocused` עושה `usleep` עד 3.8 שנ' על תור האפליקציה ביציאה ממסך מלא** (`Manager.swift:434-435`).
+
+## בינוני
+
+- [ ] **4. `LayoutTree.insert` נכשלת בשקט** (`LayoutTree.swift:36-37`) כש-frames הוא `[:]`, ו-`Manager.place` (`:257-259`) רושמת את החלון בכל זאת: חלון מנוהל שלא נמצא בעץ.
+  אותו דבר ב-drag עם `.fill` (`DropZones.swift:56-58`, `DragController.swift:133`). retile עם frames ריק לא עושה כלום ולא כותב ללוג.
+  תיקון: `insert` מחזירה `Bool`, `place` בודקת אותה וקוראת ל-`noteFloat`, ו-`assertInvariants` ב-DEBUG.
+- [ ] **5. דליפה ב-`floatNoted`** (`Manager.swift:131`). `appTerminated` (`:136-138`) לא מנקה את `originalFrame`/`userFloated`/`floatNoted`.
+- [ ] **6. `AppWatcher.handle` לא בודקת `stopped`** (`WindowTracker.swift:123`).
+- [ ] **7. `spaceChanged` כש-`Screens.current()` ריק** (`Manager.swift:295-297`) מוחקת את כל העצים. להוסיף guard.
+- [ ] **8. החלפה בין מסכים שמה ב-`inFlight` רק מזהה אחד** (`DragController.swift:121-127,137`), כך ש-reconcile עלול לפנות את החלון השני.
+- [ ] **9. `currentKey` מחזירה `space:0`** (`Manager.swift:174`), והעץ הזה אף פעם לא מוחל.
+
+## נמוך
+
+- [ ] **10. `update()`** (`:81`) לא מאפסת את `roomMade`/`selfMoved`.
+- [ ] **11. הלוג מתגלגל רק בפתיחה** (`Log.swift:29-40`).
+- [ ] **12. ההמרה ממיקום הסמן לקואורדינטות AX משוכפלת ב-4 מקומות.**
+
+## מקביליות (לא נמצאו data races אמיתיים)
+
+- [ ] **13. `AppWatcher` מסומן `@unchecked Sendable`** (`WindowTracker.swift:34`). להפוך ל-actor עם executor של `DispatchSerialQueue`.
+- [ ] **14. `Collected`/`Lines` עם `NSLock`**: להעביר ל-`Mutex`/`OSAllocatedUnfairLock`.
+- [ ] **15. `main.async` + `assumeIsolated` בערך 20 פעם**: helper בשם `onMain`.
+- [ ] **16. `Debug.swift:25-28`**: משתנה שנלכד ב-closure `@Sendable`. להשתמש ב-`Once`.
+- [ ] **17. swift-tools 6.0, language mode v6.**
+- [ ] **18. לתעד למה `AXWindow` בטוח כ-`Sendable`.**
+
+## AppKit / AX
+
+- [ ] **19. `@_silgen_name`** (`Private.swift:8-15`) הוא calling convention לא נתמך. להעביר ל-target של C.
+- [ ] **20. `CFRunLoopAddSource` עם `.defaultMode`** (`WindowTracker.swift:70`): להחליף ב-`.commonModes`.
+- [ ] **21. `AXWindow.attr`** (`AXWindow.swift:72-76`): לבדוק `CFGetTypeID`.
+- [ ] **22. `WindowInfo.init`** (`WindowTracker.swift:13-17`): 7–8 קריאות IPC לכל חלון. להשתמש ב-`AXUIElementCopyMultipleAttributeValues` ולקצר לפי subrole.
+- [ ] **23. `AXWindow.focus`** (`:69`): לקרוא ל-`activate` רק אם נכשל.
+- [ ] **24. `Border.show`**: לדלג על order (`Border.swift:50`).
+
+## ביצועים
+
+- [ ] **25. `placeKey`** (`Manager.swift:185`): IPC של `displaySpaces` לכל חלון. להעביר `spaces` כפרמטר.
+- [ ] **26. `updateBorder` בכל אירוע** (`defer`, `:97`): לשמור את `showingKeys` במטמון.
+- [ ] **27. `reconcile`**: 2 קריאות IPC לכל חלון (`:317-318`). לאחד ל-batch.
+- [ ] **28. `dragTick` ב-30Hz** קורא ל-IPC של `currentKey` (`DragController.swift:75`). לקבע ב-`DragState`.
+- [ ] **29. תור snapshots מצטבר** (`WindowTracker.swift:234`): דגל `snapshotPending`.
+
+## בדיקות
+
+- [ ] **30.** מכונת המצבים של `Manager` לא נבדקת. חסרים:
+  - אינווריאנט `windows == keyOf == איחוד העצים`;
+  - בדיקות ל-insert כשאין מקום, ל-`apply(.fill)` ול-resize;
+  - fuzz עם seed ל-`LayoutTree`;
+  - seam ל-AX/CGS.
+
+---
+
+**הערה (2026-12-20):** פריט 1 נבנה, עבר את `core-checks` ונכנס ב-`5a587e5`.
+בסשן ההמשך היו זמינים רק `swift build`, `swift run core-checks` ו-git. את `scripts/b.sh` (בדיקת אפס אזהרות) לא היה אפשר להריץ, ולכן צריך להריץ אותו ידנית על כל ה-commits מכאן והלאה.
