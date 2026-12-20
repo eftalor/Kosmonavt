@@ -341,12 +341,17 @@ final class Manager {
         let spaces = Private.displaySpaces()
         let showing = showingKeys(active: spaces.active)
         var changed: Set<SpaceKey> = []
+        // One window server read for all of them; the Spaces are read only for the ones that still exist (a read of
+        // several windows' Spaces gives their union, so that one can't be shared).
+        let existing = Private.existingWindows(showing.flatMap { trees[$0]?.windows ?? [] })
         for key in showing {
             for id in trees[key]?.windows ?? [] where !inFlight.contains(id) {
                 // Gone (closed without our hearing), or moved to another Space. An empty Space list alone
                 // isn't enough: a window being created or leaving full screen has none for a moment.
-                let spaces = Private.spaces(ofWindow: id)
-                guard !Private.windowExists(id) || (!spaces.isEmpty && !spaces.contains(key.space)) else { continue }
+                if existing.contains(id) {
+                    let spaces = Private.spaces(ofWindow: id)
+                    guard !spaces.isEmpty && !spaces.contains(key.space) else { continue }
+                }
                 remove(id, retileAfter: false)
                 changed.insert(key)
             }

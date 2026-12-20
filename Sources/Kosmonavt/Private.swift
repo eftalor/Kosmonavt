@@ -54,12 +54,14 @@ enum Private {
         return (active, full)
     }
 
-    /// Whether the window server still has this window (public CoreGraphics call; no Screen Recording needed).
-    static func windowExists(_ id: CGWindowID) -> Bool {
-        var value = UnsafeRawPointer(bitPattern: UInt(id))
-        guard value != nil, let arr = CFArrayCreate(nil, &value, 1, nil),
-              let desc = CGWindowListCreateDescriptionFromArray(arr) as? [[String: Any]] else { return false }
-        return !desc.isEmpty
+    /// Which of these windows the window server still has, from one read (public CoreGraphics call; no Screen
+    /// Recording needed). Empty if the read fails, as if they were all gone.
+    static func existingWindows(_ ids: [CGWindowID]) -> Set<CGWindowID> {
+        var values = ids.filter { $0 != 0 }.map { UnsafeRawPointer(bitPattern: UInt($0)) }
+        guard !values.isEmpty,
+              let arr = values.withUnsafeMutableBufferPointer({ CFArrayCreate(nil, $0.baseAddress, $0.count, nil) }),
+              let desc = CGWindowListCreateDescriptionFromArray(arr) as? [[String: Any]] else { return [] }
+        return Set(desc.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value })
     }
 
     /// A window's bounds from the window server (top-left origin, like Accessibility), without asking its app.
