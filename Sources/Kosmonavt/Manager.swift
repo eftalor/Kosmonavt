@@ -200,6 +200,7 @@ final class Manager {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
     }
 
+    /// The pointer in Accessibility coordinates (top-left origin of the primary screen).
     static func pointerAX() -> CGPoint {
         let m = NSEvent.mouseLocation
         return CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
@@ -698,10 +699,8 @@ final class Manager {
     }
 
     private static func pointerScreen() -> ScreenInfo? {
-        guard let primaryHeight = NSScreen.screens.first?.frame.height else { return nil }
-        let p = NSEvent.mouseLocation
-        let ax = CGPoint(x: p.x, y: primaryHeight - p.y)
-        return Screens.current().first { $0.frame.contains(ax) }
+        let p = pointerAX()
+        return Screens.current().first { $0.frame.contains(p) }
     }
 
     // MARK: - Applying frames

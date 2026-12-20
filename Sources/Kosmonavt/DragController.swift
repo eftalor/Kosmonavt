@@ -30,8 +30,7 @@ extension Manager {
         if let until = selfMoved[id], until > Date() { return }
         // Only the window the user holds: the pointer is on it (an app moving itself while the button is down
         // elsewhere isn't a drag). A little slack for the resize handles outside the frame.
-        let m = NSEvent.mouseLocation
-        let p = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
+        let p = Self.pointerAX()
         guard let bounds = Private.bounds(of: id), bounds.insetBy(dx: -8, dy: -8).contains(p) else { return }
         let spaces = Private.displaySpaces()
         drag = DragState(id: id, source: source, resizing: resized, screens: Screens.current(),
@@ -78,8 +77,7 @@ extension Manager {
         }
         if NSEvent.pressedMouseButtons & 1 == 0 { endDrag(); finish(d); applyHeldRetiles(); updateBorder(); return }
         guard !d.resizing, !d.cancelled else { return }
-        let m = NSEvent.mouseLocation
-        let p = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
+        let p = Self.pointerAX()
         guard !NSEvent.modifierFlags.contains(.option),
               let screen = d.screens.first(where: { $0.frame.contains(p) }),
               !d.fullScreen.contains(screen.uuid), let space = d.active[screen.uuid] else {
@@ -180,8 +178,7 @@ extension Manager {
         let own = originalFrame[id]?.size
         remove(id)
         Log.info("drop \(id) on a Free screen")
-        let m = NSEvent.mouseLocation
-        let p = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
+        let p = Self.pointerAX()
         guard let own, let usable = Screens.current().first(where: { $0.frame.contains(p) })?.usable else { return }
         // Its own size, but no bigger than this screen, and kept on it.
         let size = CGSize(width: min(own.width, usable.width), height: min(own.height, usable.height))
