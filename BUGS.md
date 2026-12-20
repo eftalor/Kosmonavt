@@ -68,7 +68,7 @@
 - [x] `7f0c95f` **27. `reconcile`**: 2 קריאות IPC לכל חלון (`:317-318`). לאחד ל-batch.
   _בדיקת הקיום אוחדה לקריאה אחת (`Private.existingWindows`). את ה-Spaces של כל חלון אי אפשר לאחד: `CGSCopySpacesForWindows` עם כמה חלונות מחזירה את האיחוד שלהם. לכן הם נקראים רק לחלונות שעדיין קיימים: N+1 קריאות במקום 2N._
 - [x] `802843a` **28. `dragTick` ב-30Hz** קורא ל-IPC של `currentKey` (`DragController.swift:75`). לקבע ב-`DragState`.
-- [ ] **29. תור snapshots מצטבר** (`WindowTracker.swift:234`): דגל `snapshotPending`.
+- [x] `d35d562` **29. תור snapshots מצטבר** (`WindowTracker.swift:234`): דגל `snapshotPending`.
 
 ## בדיקות
 
@@ -77,6 +77,9 @@
   - בדיקות ל-insert כשאין מקום, ל-`apply(.fill)` ול-resize;
   - fuzz עם seed ל-`LayoutTree`;
   - seam ל-AX/CGS.
+
+  _חלקי: האינווריאנט נבדק ב-`assertInvariants` (DEBUG, `3b5db94`), ו-insert כשאין מקום ו-`apply(.fill)` ב-`noRoomChecks`. נוסף `layoutTreeFuzzChecks`: 40 seeds × 200 צעדים של insert/remove/swap/resize/makeRoom/flip/even splits, על מסכים גדולים וקטנים מדי. אחרי כל צעד נבדק שהעץ מחזיק בדיוק את החלונות הנכונים, וש-tiles לא יוצאים מהשטח ולא חופפים._
+  _דולג: הוצאת `TilingState` מ-`Manager` ל-`KosmonavtCore` ו-seam ל-AX/CGS. זה refactor של כל מכונת המצבים, ויש בו החלטות עיצוב (מה עובר ל-core, איך נראה ה-seam). שינוי שגוי בו יופיע רק כשהאפליקציה רצה. צריך החלטה ובדיקה ידנית._
 
 ---
 
