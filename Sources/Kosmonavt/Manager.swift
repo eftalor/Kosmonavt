@@ -37,6 +37,10 @@ final class Manager {
     /// While a floating window moves, its border waits until it has been still for `settleDelay` (it can't keep up).
     private var settling: DispatchWorkItem?
     private static let settleDelay = 0.25
+    /// `showingKeys()` for the border, which is updated after every window event: read again after a Space switch
+    /// or screen change, or once it's older than `showingTTL` (in case one goes unannounced).
+    private var showingCache: (keys: Set<SpaceKey>, until: Date)?
+    private static let showingTTL = 0.5
     /// Floated by hand (⌃⌥F): never tiled automatically. Kept across pause.
     var userFloated: Set<CGWindowID> = []
     /// Each window's frame from before Kosmonavt first tiled it. Kept across pause.
@@ -92,11 +96,17 @@ final class Manager {
         endDrag()
         heldRetiles = []
         trees = [:]; windows = [:]; keyOf = [:]; fixedSize = []; needsApply = []; focused = nil; front = nil; inFlight = []; floatNoted = [:]; zoomed = [:]
+        showingCache = nil
         updateBorder()
         if running {
             Log.info("managing")
             tracker.start()
-            if spaceWatcher == nil { spaceWatcher = SpaceWatcher(onSwitch: { [weak self] in self?.border.hide() }) { [weak self] in self?.spaceChanged(screensChanged: $0) } }
+            if spaceWatcher == nil {
+                spaceWatcher = SpaceWatcher(onSwitch: { [weak self] in self?.showingCache = nil; self?.border.hide() }) { [weak self] in
+                    self?.showingCache = nil
+                    self?.spaceChanged(screensChanged: $0)
+                }
+            }
         } else {
             Log.info("not managing")
             tracker.stop()
@@ -815,7 +825,13 @@ final class Manager {
     /// none. Called after every window event, so it follows moves and resizes.
     func updateBorder() {
         guard running, borderStyle.enabled, drag == nil, settling == nil, let id = front else { border.hide(); return }
-        let showing = showingKeys()
+        let showing: Set<SpaceKey>
+        if let c = showingCache, c.until > Date() {
+            showing = c.keys
+        } else {
+            showing = showingKeys()
+            showingCache = (showing, Date().addingTimeInterval(Self.showingTTL))
+        }
         if windows[id] != nil {
             guard let key = keyOf[id], showing.contains(key), let frame = Private.bounds(of: id) else { border.hide(); return }
             border.show(around: frame, window: id)

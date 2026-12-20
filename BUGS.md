@@ -56,14 +56,14 @@
 - [ ] **20. `CFRunLoopAddSource` עם `.defaultMode`** (`WindowTracker.swift:70`): להחליף ב-`.commonModes`.
 - [ ] **21. `AXWindow.attr`** (`AXWindow.swift:72-76`): לבדוק `CFGetTypeID`.
 - [~] **22. `WindowInfo.init`** (`WindowTracker.swift:13-17`): 7–8 קריאות IPC לכל חלון. להשתמש ב-`AXUIElementCopyMultipleAttributeValues` ולקצר לפי subrole.
-  _חלקי: הקיצור לפי subrole בוצע (commit בשורה הבאה של הפריט). חלון שאינו standard חוסך 3 קריאות, ו-`fullScreen` עדיין נקרא כי `moveFocused` צריך אותו._
+  _חלקי: הקיצור לפי subrole בוצע ב-`7d1cc24`. חלון שאינו standard חוסך 3 קריאות, ו-`fullScreen` עדיין נקרא כי `moveFocused` צריך אותו._
   _דולג: האיחוד ל-`AXUIElementCopyMultipleAttributeValues`. הפענוח תלוי במה שכל אפליקציה מחזירה (placeholder של `kAXValueAXErrorType` לתכונה חסרה, אפליקציות Java/Electron). פענוח שגוי של המיקום או הגודל מבטל את כל ה-tiling, ו-build + core-checks לא יכולים לבדוק את זה. צריך לבדוק עם האפליקציה רצה מול כמה אפליקציות._
 - [ ] **23. `AXWindow.focus`** (`:69`): לקרוא ל-`activate` רק אם נכשל.
 - [ ] **24. `Border.show`**: לדלג על order (`Border.swift:50`).
 
 ## ביצועים
 
-- [ ] **25. `placeKey`** (`Manager.swift:185`): IPC של `displaySpaces` לכל חלון. להעביר `spaces` כפרמטר.
+- [x] `18e6f28` **25. `placeKey`** (`Manager.swift:185`): IPC של `displaySpaces` לכל חלון. להעביר `spaces` כפרמטר.
 - [ ] **26. `updateBorder` בכל אירוע** (`defer`, `:97`): לשמור את `showingKeys` במטמון.
 - [ ] **27. `reconcile`**: 2 קריאות IPC לכל חלון (`:317-318`). לאחד ל-batch.
 - [ ] **28. `dragTick` ב-30Hz** קורא ל-IPC של `currentKey` (`DragController.swift:75`). לקבע ב-`DragState`.
