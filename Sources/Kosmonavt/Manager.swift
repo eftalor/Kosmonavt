@@ -112,8 +112,9 @@ final class Manager {
         case .existing(let all):
             // Adopt in on-screen order: left to right, then top to bottom.
             var touched: Set<SpaceKey> = []
+            let spaces = Private.displaySpaces()
             for (w, info, bundle) in Self.onScreenOrder(all) {
-                if let key = adopt(w, info, bundle, target: nil) { touched.insert(key) }
+                if let key = adopt(w, info, bundle, target: nil, spaces: spaces) { touched.insert(key) }
             }
             Log.info("adopted \(windows.count) windows on \(touched.count) screens")
             // Nothing reports focus until it changes: ask the frontmost app, so the border shows at once.
@@ -123,11 +124,12 @@ final class Manager {
             // Helper windows (popovers, tooltips) come and go all the time: logged once, by their float reason.
             if info.standard { Log.info("created \(w.id)") }
             guard windows[w.id] == nil else { return }
-            let key = placeKey(info)
+            let spaces = Private.displaySpaces()
+            let key = placeKey(info, spaces: spaces)
             let target: CGWindowID? = key.flatMap { k in
                 (trees[k]?.windows.count ?? 0) >= 4 ? nil : (focused.flatMap { keyOf[$0] == k ? $0 : nil })
             }
-            if let k = adopt(w, info, bundle, target: target) {
+            if let k = adopt(w, info, bundle, target: target, spaces: spaces) {
                 // New windows take focus before we hear they exist, but only in the app you're using.
                 if Self.isFrontmost(w.app) { focused = w.id; front = w.id; frontApp = w.app }
                 retile(k)
@@ -188,14 +190,13 @@ final class Manager {
     }
 
     /// The showing Space of every screen, from one read of the window server.
-    func showingKeys() -> Set<SpaceKey> {
-        let active = Private.activeSpaces()
-        return Set(Screens.current().map { SpaceKey(display: $0.uuid, space: active[$0.uuid] ?? 0) })
+    func showingKeys(active: [String: UInt64] = Private.activeSpaces()) -> Set<SpaceKey> {
+        Set(Screens.current().map { SpaceKey(display: $0.uuid, space: active[$0.uuid] ?? 0) })
     }
 
-    /// The screen and showing Space a window's frame is on; nil if that screen shows a full-screen app.
-    private func placeKey(_ info: WindowInfo) -> SpaceKey? {
-        let spaces = Private.displaySpaces()
+    /// The screen and showing Space a window's frame is on; nil if that screen shows a full-screen app. `spaces` is
+    /// read once by callers placing many windows (a window server call each time otherwise).
+    private func placeKey(_ info: WindowInfo, spaces: Private.DisplaySpaces = Private.displaySpaces()) -> SpaceKey? {
         guard let screen = Screens.containing(info.frame, in: Screens.current()),
               let active = spaces.active[screen.uuid],
               !spaces.fullScreen.contains(screen.uuid) else { return nil }
@@ -248,10 +249,11 @@ final class Manager {
 
     /// Adds a window to the tree of the Space it's on; returns the key, or nil if it floats.
     @discardableResult
-    private func adopt(_ w: AXWindow, _ info: WindowInfo, _ bundle: String?, target: CGWindowID?) -> SpaceKey? {
+    private func adopt(_ w: AXWindow, _ info: WindowInfo, _ bundle: String?, target: CGWindowID?,
+                       spaces: Private.DisplaySpaces) -> SpaceKey? {
         guard windows[w.id] == nil, !inFlight.contains(w.id) else { return nil }
         if let why = floatReason(w.id, info, app: w.app, bundle: bundle) { noteFloat(w.id, why); return nil }
-        guard let key = placeKey(info) else { noteFloat(w.id, "its screen shows a full-screen app"); return nil }
+        guard let key = placeKey(info, spaces: spaces) else { noteFloat(w.id, "its screen shows a full-screen app"); return nil }
         guard !isFree(key.display) else { noteFloat(w.id, "its screen is Free"); return nil }
         let spaces = Private.spaces(ofWindow: w.id)
         // A brand-new window isn't on any Space yet for a moment; it opens on the one showing.
@@ -326,7 +328,8 @@ final class Manager {
 
     private func reconcile(with all: [(AXWindow, WindowInfo, String?)], retileAll: Bool) {
         guard running else { return }
-        let showing = showingKeys()
+        let spaces = Private.displaySpaces()
+        let showing = showingKeys(active: spaces.active)
         var changed: Set<SpaceKey> = []
         for key in showing {
             for id in trees[key]?.windows ?? [] where !inFlight.contains(id) {
@@ -341,12 +344,12 @@ final class Manager {
         for (w, info, bundle) in Self.onScreenOrder(all) {
             // Filed under another Space than the showing one it's on now (moved in Mission Control while
             // its old Space was hidden): take it out there, adopt it here.
-            if let old = keyOf[w.id], !inFlight.contains(w.id), let now = placeKey(info), now != old,
+            if let old = keyOf[w.id], !inFlight.contains(w.id), let now = placeKey(info, spaces: spaces), now != old,
                showing.contains(now), Private.spaces(ofWindow: w.id) == [now.space] {
                 remove(w.id, retileAfter: false)
                 changed.insert(old)
             }
-            if windows[w.id] == nil, let key = adopt(w, info, bundle, target: nil) { changed.insert(key) }
+            if windows[w.id] == nil, let key = adopt(w, info, bundle, target: nil, spaces: spaces) { changed.insert(key) }
         }
         if retileAll { changed.formUnion(showing.filter { trees[$0] != nil }) }
         changed.formUnion(needsApply.intersection(showing))

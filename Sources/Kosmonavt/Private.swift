@@ -39,8 +39,10 @@ enum Private {
     /// Displays whose showing Space is a macOS full-screen Space (type 4): no tiled window can go there.
     static func fullScreenDisplays() -> Set<String> { displaySpaces().fullScreen }
 
+    typealias DisplaySpaces = (active: [String: UInt64], fullScreen: Set<String>)
+
     /// Each display's showing Space, and the displays showing a full-screen Space, from one read.
-    static func displaySpaces() -> (active: [String: UInt64], fullScreen: Set<String>) {
+    static func displaySpaces() -> DisplaySpaces {
         guard let displays = CGSCopyManagedDisplaySpaces(CGSMainConnectionID()) as? [[String: Any]] else { return ([:], []) }
         var active: [String: UInt64] = [:]
         var full: Set<String> = []
