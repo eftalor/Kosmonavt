@@ -353,6 +353,9 @@ final class Manager {
     private func spaceChanged(screensChanged: Bool) {
         guard running else { return }
         let uuids = Set(Screens.current().map(\.uuid))
+        // No screens at all is a moment in a reconfiguration (or sleep), not every screen gone: keep the layouts.
+        // The screen change that brings them back calls this again.
+        guard !uuids.isEmpty else { Log.info("spaces: no screens for now, layouts kept"); return }
         let spaces = Private.allSpaces()
         for key in trees.keys where !uuids.contains(key.display) || spaces[key.display]?.contains(key.space) == false {
             // A gone screen, or a Space that left its screen (moved by a replug, or removed): its windows
