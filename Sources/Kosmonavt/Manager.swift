@@ -7,6 +7,13 @@ struct SpaceKey: Hashable, Sendable, CustomStringConvertible {
     var description: String { "\(display.prefix(8))/\(space)" }
 }
 
+/// A window that didn't take its tile's size yet, during a retile's retries: its tile, and its frame when last read.
+private struct SizeRetry: Sendable {
+    let window: AXWindow
+    let target: CGRect
+    var after: CGRect
+}
+
 /// Keeps one layout tree per (screen, Space) and applies its frames. Everything here runs on main;
 /// AX calls go to each app's queue.
 @MainActor
@@ -58,6 +65,12 @@ final class Manager {
     var zoomed: [SpaceKey: CGWindowID] = [:]
     /// Spaces whose retile waited for the drag to end.
     var heldRetiles: Set<SpaceKey> = []
+    /// The latest retile per Space: a newer one cancels the older one's queued work, and only the latest one's
+    /// refusals are acted on (they were measured against the current tree).
+    private var retiles: [SpaceKey: (generation: UInt64, cancel: CancelFlag)] = [:]
+    private var retileGeneration: UInt64 = 0
+    /// Waits before asking a window again to take its tile's size (see `retile`).
+    nonisolated private static let sizeRetryWaits: [Double] = [0.1, 0.2, 0.3]
     lazy var tracker = WindowTracker { [weak self] in self?.handle($0) }
     private var spaceWatcher: SpaceWatcher?
     private let isActive: () -> Bool
@@ -629,6 +642,9 @@ final class Manager {
 
     /// Applies the tree's frames to its windows, each app on its own queue. Only for a Space that's showing.
     func retile(_ key: SpaceKey, treeChanged: Bool = true) {
+        // Whatever an earlier retile of this Space still has queued is out of date now.
+        retiles[key]?.cancel.cancel()
+        retiles[key] = nil
         guard running, let tree = trees[key], let screen = screen(key.display) else { needsApply.remove(key); return }
         // Nothing moves while the user drags or resizes (spec › Mouse): applied when the drag ends.
         if drag != nil { heldRetiles.insert(key); return }
@@ -641,50 +657,83 @@ final class Manager {
         for (id, f) in frames where !fixedSize.contains(id) {
             if let w = windows[id] { byApp[w.app, default: []].append((w, f)) }
         }
+        retileGeneration &+= 1
+        let generation = retileGeneration
+        let cancel = CancelFlag()
+        retiles[key] = (generation, cancel)
         for (pid, items) in byApp {
             guard let queue = tracker.appWatcher(pid)?.queue else { continue }
             queue.async {
-                var refused: [(CGWindowID, CGSize)] = []
+                guard !cancel.isCancelled else { return }
                 var set: [CGWindowID] = []
-                defer {
-                    // Marked from here, after the frame change: its move events reach main after this mark.
-                    let ids = set
-                    if !ids.isEmpty { DispatchQueue.main.async { MainActor.assumeIsolated { self.markSelfMoved(ids) } } }
-                }
+                var pending: [SizeRetry] = []
                 for (w, target) in items {
+                    if cancel.isCancelled { break }
                     if let now = w.frame(), Self.close(now, target) { continue }
                     set.append(w.id)
                     w.setFrame(target)
-                    guard var after = w.frame(), !Self.close(after.size, target.size) else { continue }
-                    // Some apps take the new size a moment later (an animation), and a window that just changed
-                    // screens may still be held to the old screen's height: ask again, waiting a little longer
-                    // each time, before deciding it keeps its own size.
-                    for wait: useconds_t in [100_000, 200_000, 300_000] where !Self.close(after.size, target.size) {
-                        w.setFrame(target)
-                        usleep(wait)
-                        if let again = w.frame() { after = again }
-                    }
-                    if Self.close(after.size, target.size) { continue }
-                    // It keeps its own size; shifted, if need be, so it doesn't hang off its screen.
-                    refused.append((w.id, after.size))
-                    let inside = Geometry.shiftedInside(CGRect(origin: target.origin, size: after.size), usable)
-                    if !Self.close(inside, after) { w.setFrame(inside) }
+                    guard let after = w.frame(), !Self.close(after.size, target.size) else { continue }
+                    pending.append(SizeRetry(window: w, target: target, after: after))
                 }
-                guard !refused.isEmpty else { return }
-                let ids = refused
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        self.refusedTiles(ids, on: key)
-                    }
-                }
+                // Marked from here, after the frame change: its move events reach main after this mark.
+                self.markSelfMovedFromQueue(set)
+                // Some apps take the new size a moment later (an animation), and a window that just changed
+                // screens may still be held to the old screen's height: ask again, waiting a little longer each
+                // time, before deciding it keeps its own size. The waits are scheduled on the app's queue, not
+                // slept, so its window events aren't held up meanwhile.
+                self.retrySizes(pending, waits: Self.sizeRetryWaits[...], usable: usable, key: key,
+                                generation: generation, cancel: cancel, queue: queue)
             }
         }
     }
 
+    /// On an app's queue: sets each pending window's frame again, waits, reads it back, and repeats for the ones
+    /// still not at their tile's size. When the waits run out, those keep their own size and are reported to main.
+    nonisolated private func retrySizes(_ pending: [SizeRetry], waits: ArraySlice<Double>, usable: CGRect, key: SpaceKey,
+                                        generation: UInt64, cancel: CancelFlag, queue: DispatchQueue) {
+        guard !pending.isEmpty, !cancel.isCancelled else { return }
+        guard let wait = waits.first else {
+            var refused: [(CGWindowID, CGSize)] = []
+            var set: [CGWindowID] = []
+            for r in pending {
+                // It keeps its own size; shifted, if need be, so it doesn't hang off its screen.
+                refused.append((r.window.id, r.after.size))
+                let inside = Geometry.shiftedInside(CGRect(origin: r.target.origin, size: r.after.size), usable)
+                if !Self.close(inside, r.after) { r.window.setFrame(inside); set.append(r.window.id) }
+            }
+            markSelfMovedFromQueue(set)
+            let ids = refused
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.refusedTiles(ids, on: key, generation: generation)
+                }
+            }
+            return
+        }
+        for r in pending { r.window.setFrame(r.target) }
+        markSelfMovedFromQueue(pending.map(\.window.id))
+        queue.asyncAfter(deadline: .now() + wait) {
+            guard !cancel.isCancelled else { return }
+            var still: [SizeRetry] = []
+            for var r in pending {
+                if let again = r.window.frame() { r.after = again }
+                if !Self.close(r.after.size, r.target.size) { still.append(r) }
+            }
+            self.retrySizes(still, waits: waits.dropFirst(), usable: usable, key: key,
+                            generation: generation, cancel: cancel, queue: queue)
+        }
+    }
+
+    nonisolated private func markSelfMovedFromQueue(_ ids: [CGWindowID]) {
+        guard !ids.isEmpty else { return }
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.markSelfMoved(ids) } }
+    }
+
     /// Windows that kept a size other than their tile's (an app's minimum size). The first time, their tiles grow to
     /// that size and the neighbours make room; after that (or when there's no room to give), they're fixed size.
-    private func refusedTiles(_ refused: [(CGWindowID, CGSize)], on key: SpaceKey) {
-        guard running, drag == nil, let screen = screen(key.display) else { return }
+    /// Only for the Space's latest retile: an older one's sizes were measured against a tree that has since changed.
+    private func refusedTiles(_ refused: [(CGWindowID, CGSize)], on key: SpaceKey, generation: UInt64) {
+        guard running, drag == nil, retiles[key]?.generation == generation, let screen = screen(key.display) else { return }
         var grown = false
         for (id, size) in refused where keyOf[id] == key {
             if !roomMade.contains(id), zoomed[key] != id,
