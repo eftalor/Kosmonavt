@@ -10,7 +10,10 @@ struct DragState {
     var cancelled = false
     var target: (key: SpaceKey, area: CGRect, drop: DropTarget)?
     let screens: [ScreenInfo]
-    let fullScreen: Set<String>
+    /// Each screen's showing Space, and the screens showing a full-screen app: read when the drag begins and again
+    /// on a Space switch (`spacesSwitched`), not on every tick.
+    var active: [String: UInt64]
+    var fullScreen: Set<String>
     /// It was zoomed when the drag began (the zoom ends there): a resize of it is dropped, not learned by the tree.
     var wasZoomed = false
 }
@@ -30,13 +33,23 @@ extension Manager {
         let m = NSEvent.mouseLocation
         let p = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
         guard let bounds = Private.bounds(of: id), bounds.insetBy(dx: -8, dy: -8).contains(p) else { return }
+        let spaces = Private.displaySpaces()
         drag = DragState(id: id, source: source, resizing: resized, screens: Screens.current(),
-                         fullScreen: Private.fullScreenDisplays(), wasZoomed: zoomed[source] == id)
+                         active: spaces.active, fullScreen: spaces.fullScreen, wasZoomed: zoomed[source] == id)
         zoomed[source] = nil
         Log.info("\(resized ? "resize" : "drag") \(id) begins")
         dragTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.dragTick() }
         }
+    }
+
+    /// A Space switch during a drag (a window held at a screen's edge can switch it): read the showing Spaces again.
+    func spacesSwitched() {
+        guard var d = drag else { return }
+        let spaces = Private.displaySpaces()
+        d.active = spaces.active
+        d.fullScreen = spaces.fullScreen
+        drag = d
     }
 
     /// Stops a drag without dropping (pause, or Kosmonavt stopping).
@@ -72,7 +85,7 @@ extension Manager {
               !d.fullScreen.contains(screen.uuid) else {
             d.target = nil; drag = d; overlay.hide(); return
         }
-        let key = currentKey(for: screen.uuid)
+        let key = SpaceKey(display: screen.uuid, space: d.active[screen.uuid] ?? 0)
         let tree = trees[key] ?? LayoutTree()
         let t = dropTarget(at: p, area: screen.usable, tiles: tree.frames(in: screen.usable, gap: gap),
                            dragged: d.id, isFree: isFree(screen.uuid))

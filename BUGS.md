@@ -65,7 +65,7 @@
 
 - [x] `18e6f28` **25. `placeKey`** (`Manager.swift:185`): IPC של `displaySpaces` לכל חלון. להעביר `spaces` כפרמטר.
 - [x] `01669d0` **26. `updateBorder` בכל אירוע** (`defer`, `:97`): לשמור את `showingKeys` במטמון.
-- [ ] **27. `reconcile`**: 2 קריאות IPC לכל חלון (`:317-318`). לאחד ל-batch.
+- [x] `7f0c95f` **27. `reconcile`**: 2 קריאות IPC לכל חלון (`:317-318`). לאחד ל-batch.
   _בדיקת הקיום אוחדה לקריאה אחת (`Private.existingWindows`). את ה-Spaces של כל חלון אי אפשר לאחד: `CGSCopySpacesForWindows` עם כמה חלונות מחזירה את האיחוד שלהם. לכן הם נקראים רק לחלונות שעדיין קיימים: N+1 קריאות במקום 2N._
 - [ ] **28. `dragTick` ב-30Hz** קורא ל-IPC של `currentKey` (`DragController.swift:75`). לקבע ב-`DragState`.
 - [ ] **29. תור snapshots מצטבר** (`WindowTracker.swift:234`): דגל `snapshotPending`.

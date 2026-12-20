@@ -102,7 +102,11 @@ final class Manager {
             Log.info("managing")
             tracker.start()
             if spaceWatcher == nil {
-                spaceWatcher = SpaceWatcher(onSwitch: { [weak self] in self?.showingCache = nil; self?.border.hide() }) { [weak self] in
+                spaceWatcher = SpaceWatcher(onSwitch: { [weak self] in
+                    self?.showingCache = nil
+                    self?.spacesSwitched()
+                    self?.border.hide()
+                }) { [weak self] in
                     self?.showingCache = nil
                     self?.spaceChanged(screensChanged: $0)
                 }
