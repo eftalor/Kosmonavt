@@ -206,13 +206,15 @@ final class Manager {
 
     func screen(_ uuid: String) -> ScreenInfo? { Screens.current().first { $0.uuid == uuid } }
 
-    func currentKey(for screen: String) -> SpaceKey {
-        SpaceKey(display: screen, space: Private.activeSpace(forDisplay: screen) ?? 0)
+    /// The screen's showing Space; nil when the window server doesn't say (a tree filed under a made-up Space would
+    /// never be applied, since `retile` only applies a Space that's showing).
+    func currentKey(for screen: String) -> SpaceKey? {
+        Private.activeSpace(forDisplay: screen).map { SpaceKey(display: screen, space: $0) }
     }
 
-    /// The showing Space of every screen, from one read of the window server.
+    /// The showing Space of every screen, from one read of the window server (screens it says nothing about left out).
     func showingKeys(active: [String: UInt64] = Private.activeSpaces()) -> Set<SpaceKey> {
-        Set(Screens.current().map { SpaceKey(display: $0.uuid, space: active[$0.uuid] ?? 0) })
+        Set(Screens.current().compactMap { s in active[s.uuid].map { SpaceKey(display: s.uuid, space: $0) } })
     }
 
     /// The screen and showing Space a window's frame is on; nil if that screen shows a full-screen app. `spaces` is
@@ -529,8 +531,7 @@ final class Manager {
         let wasTiled = windows[w.id] != nil
         remove(w.id)   // its old tree closes the gap
         inFlight.insert(w.id)
-        let key = currentKey(for: uuid)
-        if !Private.fullScreenDisplays().contains(uuid), !isFree(uuid),
+        if let key = currentKey(for: uuid), !Private.fullScreenDisplays().contains(uuid), !isFree(uuid),
            wasTiled || floatReason(w.id, info, app: w.app, bundle: watcher.bundleID) == nil,
            place(w, info, in: key, target: nil) {   // splits the largest tile, or fills an empty screen
             retile(key)

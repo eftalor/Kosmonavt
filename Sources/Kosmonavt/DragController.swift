@@ -82,10 +82,10 @@ extension Manager {
         let p = CGPoint(x: m.x, y: (NSScreen.screens.first?.frame.height ?? 0) - m.y)
         guard !NSEvent.modifierFlags.contains(.option),
               let screen = d.screens.first(where: { $0.frame.contains(p) }),
-              !d.fullScreen.contains(screen.uuid) else {
+              !d.fullScreen.contains(screen.uuid), let space = d.active[screen.uuid] else {
             d.target = nil; drag = d; overlay.hide(); return
         }
-        let key = SpaceKey(display: screen.uuid, space: d.active[screen.uuid] ?? 0)
+        let key = SpaceKey(display: screen.uuid, space: space)
         let tree = trees[key] ?? LayoutTree()
         let t = dropTarget(at: p, area: screen.usable, tiles: tree.frames(in: screen.usable, gap: gap),
                            dragged: d.id, isFree: isFree(screen.uuid))
