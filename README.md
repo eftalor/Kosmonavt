@@ -164,6 +164,10 @@ saved by Kosmonavt in `state.toml`, next to the config.
 **A window didn't tile.** It may float on purpose (a dialog, a small or fixed-size window, or an app on your float
 list), or you floated it with ⌃⌥F or an ⌥-drop. Press ⌃⌥F to tile it again.
 
+**Windows open untiled right after login.** Kosmonavt can only tile windows it can see, and at login some apps
+restore their windows before Kosmonavt is up, or before Accessibility permission is granted. Give it a few seconds,
+then press ⌃⌥⇧T twice (pause, resume) and everything re-tiles. If a window still floats, ⌃⌥F tiles it.
+
 **An app is bigger than its tile.** Some apps have a minimum size (a mail app with three panes, for one). Kosmonavt
 grows that window's tile to fit and shrinks its neighbours. If the screen can't fit everyone's minimum, it stops
 after one try and leaves the window at its own size, so the layout never bounces. Fewer windows on that screen, or a
@@ -176,7 +180,8 @@ narrower pane layout in the app, gives it room.
 
 ## Status
 
-Early (0.8), and used every day. A menu of Spaces and windows comes in a later version. The design is in
+Early (0.8.1), and used every day. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+A menu of Spaces and windows comes in a later version. The design is in
 `docs/superpowers/specs/`. Bugs and ideas are welcome in [Issues](https://github.com/eftalor/Kosmonavt/issues).
 
 ## Build from source
