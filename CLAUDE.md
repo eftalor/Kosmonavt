@@ -26,7 +26,8 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
 - `KosmonavtCore` (pure, checked by `core-checks`): `LayoutTree` (split tree per Space: insert, remove, swap,
   resize, even splits, flip a split (⌃⌥R), frames with gaps, a zoomed window's frame, make room for a window bigger than its tile; areas too small for their tiles give no frames),
   `ScreenOrder` (screens left to right, by direction), `Action` (15 hot-key actions, their default keys, titles and ⌃⌥ symbols for the cheat sheet),
-  `Geometry`, `DropZones` (where a dragged window lands), `FilePanel` (an Open/Save panel by its
+  `Geometry`, `HiddenTab` (is a window behind a macOS tab), `MousePress` (was a window that moved after the release just
+  thrown), `DropZones` (where a dragged window lands), `FilePanel` (an Open/Save panel by its
   Accessibility identifier), `Config` + `TOMLLite` (the settings file; shortcut strings; key collisions; border style).
 - App: `Manager` (trees per `SpaceKey` = display UUID + Space ID, adoption, floating rules, reconcile after Space
   and screen changes, keyboard actions, zoom per Space (⌃⌥Return; ⌃⌥F is Float and stays so, the user's call),
@@ -36,7 +37,8 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
   `RegisterEventHotKey`, no event taps, so Kosmonavt can never block input), `Private` (CGS Space calls,
   `_AXUIElementGetWindow`), `AppDelegate` (menu, pause, Accessibility trust from the system's notification plus a 10 s timer, applying the
   config), `DragController` (mouse
-  drags and resizes, polled at 30 Hz only while one lasts; nothing retiles during a drag), `OverlayWindow` (drop
+  drags and resizes, polled at 30 Hz only while one lasts; nothing retiles during a drag; a listen-only mouse monitor
+  keeps the latest press), `OverlayWindow` (drop
   preview, the Tile/Free label), `ShortcutsPanel` (⌃⌥H cheat sheet: a non-activating panel that takes the keyboard; Esc, ⌃⌥H or a click closes it),
   `ConfigFile` (`~/.config/kosmonavt/config.toml`, never written by the app;
   Tile/Free and ⌃⌥B go to the app-owned `state.toml`).
@@ -94,6 +96,11 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
 - **Dropping a tree or pausing must call `cancelRetiles`**: queued frame changes and size retries (up to 0.6 s, longer in
   a hung app) otherwise keep moving windows. A drag start cancels only `unfinishedRetiles` and holds them until the
   drop; holding every Space would retile them all after each drag.
+- **Each macOS tab is a window.** A hidden one is off screen, on no Space and not listed by its app. A tab click sends
+  `AXMainWindowChanged`, not a focus event; `settleTabs` then gives the visible tab the hidden one's tile (logged `takes
+  the tile`). ⌘-clicking a tab in a background window sends nothing (BUGS.md 45).
+- **A quick throw's move event comes 10–20 ms after the release** (throws of about 100 ms or less), so the button is
+  already up: `MousePress.thrown` decides. Such a window always goes back to its own tile.
 - New windows have an empty Space list for a moment, and their focus event arrives before they are known.
 - **Main-thread cost per window event:** `Screens.current()` is cached (cleared on a screen-parameters change, an
   unlock, and when a screen change settles); read Spaces once per pass (`showingKeys()`, `Private.displaySpaces()`),
@@ -112,5 +119,9 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
 - Shortcuts from System Events work: `key code 124 using {control down, option down}` (⌃⌥→), after the front-app
   check. TextEdit launched fresh may open its Open panel as its first window (a good panel test); File › New gives
   a plain document. Quit TextEdit afterwards if it wasn't running before.
+- Scripted mouse and keys (`CGEvent`): post ⌘ down and up as events of their own and set `flags` on every mouse event.
+  Otherwise ⌘ stays held system-wide, and clicks become ⌘-clicks that switch a tab without focusing its window.
+- Test on an empty desktop added in Mission Control (it isn't in the Dock's Accessibility tree on macOS 27: click by
+  position, after a screenshot), and remove it afterwards.
 - Space and screen state is in the log (`spaces: showing [...] changed [...]`); window IDs and owners come from
   `CGWindowListCopyWindowInfo` (owner name and bounds only).
