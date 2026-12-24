@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.2
+
+Three fixes. No new features, no config changes.
+
+### Fixes
+
+- Pausing, switching a screen to Free, or starting a drag stops window moves that are still queued, instead of letting
+  windows keep moving for a moment (longer when an app hangs).
+- Dropping a window onto one that closed just before the release sends it back to its tile, instead of leaving an empty
+  tile and losing track of the dragged window.
+- When `config.toml` can't be read, Free screens and the saved border setting are kept.
+
 ## 0.8.1
 
 Fixes from a code review (the work list is in BUGS.md). No new features, no config changes.

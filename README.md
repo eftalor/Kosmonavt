@@ -180,7 +180,7 @@ narrower pane layout in the app, gives it room.
 
 ## Status
 
-Early (0.8.1), and used every day. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+Early (0.8.2), and used every day. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 A menu of Spaces and windows comes in a later version. The design is in
 `docs/superpowers/specs/`. Bugs and ideas are welcome in [Issues](https://github.com/eftalor/Kosmonavt/issues).
 
