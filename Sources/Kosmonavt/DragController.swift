@@ -21,20 +21,21 @@ struct DragState {
 extension Manager {
     /// From the tracker: a managed window moved or resized. Our own frame changes are ignored for 0.5 s. The button
     /// counts as it was when the event arrived (`heldAt`): after a quick throw it's up again by now, and the first
-    /// `dragTick` then ends the drag at once.
+    /// `dragTick` then ends the drag at once. When it was up already, `press` tells whether this was a throw.
     func windowChanged(_ id: CGWindowID, resized: Bool, heldAt: Date?) {
         guard running, let source = keyOf[id] else { return }
         if var d = drag {
             if d.id == id, resized, !d.resizing { d.resizing = true; d.target = nil; drag = d; overlay.hide() }
             return
         }
-        guard let heldAt else { checkLeftOffTile(id, "button already up"); return }
+        let thrownAt = heldAt == nil ? press?.thrown(id, now: Date()) : nil
+        guard let heldAt = heldAt ?? thrownAt else { checkLeftOffTile(id, "button already up"); return }
         if heldAt <= dragEnded { return }   // the last of a drag that's already finished
         if let until = selfMoved[id], until > Date() { checkLeftOffTile(id, "just moved by Kosmonavt"); return }
         // Only the window the user holds: the pointer is on it (an app moving itself while the button is down
-        // elsewhere isn't a drag). A little slack for the resize handles outside the frame.
+        // elsewhere isn't a drag). A little slack for the resize handles outside the frame. A throw's press was on it.
         let p = Self.pointerAX()
-        guard let bounds = Private.bounds(of: id), bounds.insetBy(dx: -8, dy: -8).contains(p) else {
+        guard let bounds = Private.bounds(of: id), thrownAt != nil || bounds.insetBy(dx: -8, dy: -8).contains(p) else {
             checkLeftOffTile(id, "pointer not on it")
             return
         }
@@ -49,6 +50,20 @@ extension Manager {
         Log.info("\(resized ? "resize" : "drag") \(id) begins")
         dragTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.dragTick() }
+        }
+    }
+
+    /// Follows presses of the left button (`press`) while Kosmonavt manages windows. A monitor only listens: it can't
+    /// hold up or block a click.
+    func watchMouse(_ on: Bool) {
+        if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
+        press = nil
+        mouseMonitor = !on ? nil : NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] e in
+            let down = e.type == .leftMouseDown, window = CGWindowID(clamping: e.windowNumber)
+            guard let p = e.cgEvent?.location else { return }
+            MainActor.assumeIsolated {
+                if down { self?.press = MousePress(on: window, from: p) } else { self?.press?.released(at: Date(), to: p) }
+            }
         }
     }
 

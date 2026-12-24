@@ -20,5 +20,6 @@ func runAllChecks() {
     floatBorderChecks()
     makeRoomChecks()
     tabChecks()
+    mousePressChecks()
     layoutTreeFuzzChecks()
 }

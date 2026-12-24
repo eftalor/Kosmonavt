@@ -62,6 +62,9 @@ final class Manager {
     var dragTimer: Timer?
     /// When the last drag ended: events that arrived before it belong to it.
     var dragEnded = Date.distantPast
+    /// The latest press of the left button, and the monitor that reports it (`watchMouse`).
+    var press: MousePress?
+    var mouseMonitor: Any?
     /// Windows with a `checkLeftOffTile` on its way.
     private var offTileChecks: Set<CGWindowID> = []
     let overlay = OverlayWindow()
@@ -105,6 +108,7 @@ final class Manager {
         roomMade = []; selfMoved = [:]
         showingCache = nil
         updateBorder()
+        watchMouse(running)
         if running {
             Log.info("managing")
             tracker.start()
