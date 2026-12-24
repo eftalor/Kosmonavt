@@ -16,6 +16,9 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
   certificate. `--install` copies to `/Applications` (after `pkill -x Kosmonavt`). Minimum macOS 26 (the spec's).
 - Releases are built on the Mac (no CI yet): `scripts/release.sh X.Y "notes"` (clean `main`; writes VERSION, builds,
   tags, pushes, uploads `Kosmonavt-X.Y.zip` and `Kosmonavt.zip`). Only when the user says to release.
+- `release.sh` needs `gh` on the `PATH` (git signs in to GitHub through it too): check `gh auth status` first. If the push
+  fails, the tag already exists locally, so don't rerun the script: run its last two lines (push, `gh release create`).
+- Before a release, update `CHANGELOG.md` and the version in README › Status; the script only writes `VERSION`.
 - Right after `pkill`, `open /Applications/Kosmonavt.app` sometimes fails with -600: wait 2 s and open again.
 
 ## Code map
@@ -88,6 +91,9 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
   (`FilePanel.isPanel`). Until 0.7 they were matched by position against the service's windows: that floated
   document windows, because a panel's frame is often a tile's and the service's window stays listed there after
   the panel closes.
+- **Dropping a tree or pausing must call `cancelRetiles`**: queued frame changes and size retries (up to 0.6 s, longer in
+  a hung app) otherwise keep moving windows. A drag start cancels only `unfinishedRetiles` and holds them until the
+  drop; holding every Space would retile them all after each drag.
 - New windows have an empty Space list for a moment, and their focus event arrives before they are known.
 - **Main-thread cost per window event:** `Screens.current()` is cached (cleared on a screen-parameters change, an
   unlock, and when a screen change settles); read Spaces once per pass (`showingKeys()`, `Private.displaySpaces()`),
