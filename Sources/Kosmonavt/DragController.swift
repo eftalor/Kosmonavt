@@ -36,6 +36,10 @@ extension Manager {
         drag = DragState(id: id, source: source, resizing: resized, screens: Screens.current(),
                          active: spaces.active, fullScreen: spaces.fullScreen, wasZoomed: zoomed[source] == id)
         zoomed[source] = nil
+        // Retiles still under way stop now, and run again when the drag ends.
+        let unfinished = unfinishedRetiles
+        cancelRetiles(unfinished)
+        heldRetiles.formUnion(unfinished)
         Log.info("\(resized ? "resize" : "drag") \(id) begins")
         dragTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.dragTick() }
@@ -125,15 +129,16 @@ extension Manager {
         retile(d.source, treeChanged: false)
     }
 
-    /// False when the target tree has no tile left to split: nothing changes, and the caller sends it back.
+    /// False when the target tree has no tile left to split, or the target window closed just before the release:
+    /// nothing changes, and the caller sends it back.
     private func drop(_ id: CGWindowID, from source: SpaceKey, to key: SpaceKey, area: CGRect, _ t: DropTarget) -> Bool {
         var moving: [CGWindowID] = [id]   // the windows changing display
         if key != source, case .swap(let other) = t, let sourceArea = screen(source.display)?.usable {
             // Across screens the two windows trade places: each takes the other's spot in the other's tree.
-            guard var from = trees[source], var to = trees[key],
+            guard var from = trees[source], var to = trees[key], to.windows.contains(other),
                   from.insert(other, splitting: id, side: nil, area: sourceArea),
                   to.insert(id, splitting: other, side: nil, area: area) else {
-                Log.info("drop \(id) on \(key): \(t), no room")
+                Log.info("drop \(id) on \(key): \(t), no room or target gone")
                 return false
             }
             Log.info("drop \(id) on \(key): \(t)")
@@ -146,7 +151,7 @@ extension Manager {
         } else {
             var to = trees[key] ?? LayoutTree()
             guard apply(t, to: &to, dragged: id, area: area) else {
-                Log.info("drop \(id) on \(key): \(t), no room")
+                Log.info("drop \(id) on \(key): \(t), no room or target gone")
                 return false
             }
             Log.info("drop \(id) on \(key): \(t)")

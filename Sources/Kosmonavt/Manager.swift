@@ -73,8 +73,8 @@ final class Manager {
     /// Spaces whose retile waited for the drag to end.
     var heldRetiles: Set<SpaceKey> = []
     /// The latest retile per Space: a newer one cancels the older one's queued work, and only the latest one's
-    /// refusals are acted on (they were measured against the current tree).
-    private var retiles: [SpaceKey: (generation: UInt64, cancel: CancelFlag)] = [:]
+    /// refusals are acted on (they were measured against the current tree). `appsLeft`: apps still working on it.
+    private var retiles: [SpaceKey: (generation: UInt64, cancel: CancelFlag, appsLeft: Int)] = [:]
     private var retileGeneration: UInt64 = 0
     /// Waits before asking a window again to take its tile's size (see `retile`).
     nonisolated private static let sizeRetryWaits: [Double] = [0.1, 0.2, 0.3]
@@ -98,6 +98,7 @@ final class Manager {
         running = shouldRun
         endDrag()
         heldRetiles = []
+        cancelRetiles(Set(retiles.keys))
         trees = [:]; windows = [:]; keyOf = [:]; fixedSize = []; needsApply = []; focused = nil; front = nil; inFlight = []; floatNoted = [:]; zoomed = [:]
         roomMade = []; selfMoved = [:]
         showingCache = nil
@@ -365,6 +366,7 @@ final class Manager {
             // A gone screen, or a Space that left its screen (moved by a replug, or removed): its windows
             // are adopted again wherever they are now.
             Log.info("screen or Space gone: dropping \(key)")
+            cancelRetiles([key])
             needsApply.remove(key)
             zoomed[key] = nil
             for id in trees[key]?.windows ?? [] { windows[id] = nil; keyOf[id] = nil; fixedSize.remove(id) }
@@ -689,6 +691,7 @@ final class Manager {
     private func applyScreenModes() {
         guard running else { return }
         for key in trees.keys where isFree(key.display) {
+            cancelRetiles([key])
             for id in trees[key]?.windows ?? [] { windows[id] = nil; keyOf[id] = nil; fixedSize.remove(id); if focused == id { focused = nil } }
             trees[key] = nil
             needsApply.remove(key)
@@ -708,12 +711,24 @@ final class Manager {
     /// After the config changed (the gap): every Space again; hidden ones when they show.
     func retileAll() { for key in trees.keys { retile(key) } }
 
+    /// Stops what these Spaces' retiles still have queued. A frame change already sent to an app can't be recalled.
+    func cancelRetiles(_ keys: Set<SpaceKey>) {
+        for key in keys { retiles.removeValue(forKey: key)?.cancel.cancel() }
+    }
+
+    /// Spaces whose latest retile still has work queued or size retries to go.
+    var unfinishedRetiles: Set<SpaceKey> { Set(retiles.filter { $0.value.appsLeft > 0 }.keys) }
+
+    /// One app is done with its part of a retile.
+    private func retileFinished(_ key: SpaceKey, generation: UInt64) {
+        if retiles[key]?.generation == generation { retiles[key]?.appsLeft -= 1 }
+    }
+
     /// Applies the tree's frames to its windows, each app on its own queue. Only for a Space that's showing.
     func retile(_ key: SpaceKey, treeChanged: Bool = true) {
         assertInvariants()
         // Whatever an earlier retile of this Space still has queued is out of date now.
-        retiles[key]?.cancel.cancel()
-        retiles[key] = nil
+        cancelRetiles([key])
         guard running, let tree = trees[key], let screen = screen(key.display) else { needsApply.remove(key); return }
         // Nothing moves while the user drags or resizes (spec › Mouse): applied when the drag ends.
         if drag != nil { heldRetiles.insert(key); return }
@@ -730,9 +745,10 @@ final class Manager {
         retileGeneration &+= 1
         let generation = retileGeneration
         let cancel = CancelFlag()
-        retiles[key] = (generation, cancel)
+        retiles[key] = (generation, cancel, appsLeft: 0)
         for (pid, items) in byApp {
             guard let queue = tracker.appWatcher(pid)?.queue else { continue }
+            retiles[key]?.appsLeft += 1
             queue.async {
                 guard !cancel.isCancelled else { return }
                 var set: [CGWindowID] = []
@@ -761,11 +777,15 @@ final class Manager {
     /// still not at their tile's size. When the waits run out, those keep their own size and are reported to main.
     nonisolated private func retrySizes(_ pending: [SizeRetry], waits: ArraySlice<Double>, usable: CGRect, key: SpaceKey,
                                         generation: UInt64, cancel: CancelFlag, queue: DispatchQueue) {
-        guard !pending.isEmpty, !cancel.isCancelled else { return }
+        guard !cancel.isCancelled else { return }
+        guard !pending.isEmpty else {
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.retileFinished(key, generation: generation) } }
+            return
+        }
         guard let wait = waits.first else {
             var refused: [(CGWindowID, CGSize)] = []
             var set: [CGWindowID] = []
-            for r in pending {
+            for r in pending where !cancel.isCancelled {
                 // It keeps its own size; shifted, if need be, so it doesn't hang off its screen.
                 refused.append((r.window.id, r.after.size))
                 let inside = Geometry.shiftedInside(CGRect(origin: r.target.origin, size: r.after.size), usable)
@@ -776,11 +796,12 @@ final class Manager {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.refusedTiles(ids, on: key, generation: generation)
+                    self.retileFinished(key, generation: generation)
                 }
             }
             return
         }
-        for r in pending { r.window.setFrame(r.target) }
+        for r in pending where !cancel.isCancelled { r.window.setFrame(r.target) }
         markSelfMovedFromQueue(pending.map(\.window.id))
         queue.asyncAfter(deadline: .now() + wait) {
             guard !cancel.isCancelled else { return }

@@ -41,9 +41,14 @@ public func previewFrame(for t: DropTarget, tree: LayoutTree, dragged: WindowKey
 
 /// Puts the dragged window where the target says. A window from another tree is simply added; for `.swap` it
 /// then splits the target (a swap across screens is the caller's: it knows both trees). False, and the tree
-/// unchanged, when the dragged window can't be added (no tile to split: see `LayoutTree.insert`).
+/// unchanged, when the dragged window can't be added (no tile to split: see `LayoutTree.insert`) or the target
+/// window is no longer in the tree (it closed just before the release).
 @discardableResult
 public func apply(_ t: DropTarget, to tree: inout LayoutTree, dragged: WindowKey, area: CGRect) -> Bool {
+    switch t {
+    case .swap(let other), .split(let other, _): guard tree.windows.contains(other) else { return false }
+    case .screenEdge, .fill, .free, .stay: break
+    }
     var copy = tree
     let mine = copy.windows.contains(dragged)
     var ok = true

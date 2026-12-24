@@ -24,11 +24,13 @@ final class ConfigFile {
                 Log.info("config: created \(Self.url.path)")
             } catch {
                 Log.error("config: can't create the file (\(error.localizedDescription)); using defaults")
+                config = withState(config)   // as below: the saved screens and border still count
                 return false
             }
         }
         guard let text = try? String(contentsOf: Self.url, encoding: .utf8) else {
             error = ConfigError(line: 0, message: "can't read config.toml (save it as UTF-8 text)")
+            config = withState(config)   // as below: the saved screens and border still count
             Log.error("config: can't read the file; keeping the last good config")
             return false
         }

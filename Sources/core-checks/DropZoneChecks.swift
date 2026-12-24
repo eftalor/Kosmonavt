@@ -47,4 +47,13 @@ func dropZoneChecks() {
     var freed = tree
     apply(.free, to: &freed, dragged: 1, area: area)
     checkEqual(freed.windows, [2], "free: taken out")
+
+    // The target window (9) closed between the last look at the pointer and the release.
+    for t: DropTarget in [.swap(9), .split(9, .left)] {
+        for dragged: WindowKey in [1, 3] {   // of this tree, and from another one
+            var late = tree
+            check(!apply(t, to: &late, dragged: dragged, area: area), "\(t) by \(dragged), target gone: fails")
+            checkEqual(late, tree, "\(t) by \(dragged), target gone: tree unchanged")
+        }
+    }
 }
