@@ -65,8 +65,6 @@ final class Manager {
     /// The latest press of the left button, and the monitor that reports it (`watchMouse`).
     var press: MousePress?
     var mouseMonitor: Any?
-    /// Windows with a `checkLeftOffTile` on its way.
-    private var offTileChecks: Set<CGWindowID> = []
     let overlay = OverlayWindow()
     /// Windows we just moved ourselves: their move events aren't the user's drags.
     var selfMoved: [CGWindowID: Date] = [:]
@@ -149,7 +147,7 @@ final class Manager {
             // Helper windows (popovers, tooltips) come and go all the time: logged once, by their float reason.
             if info.standard { Log.info("created \(w.id)") }
             guard windows[w.id] == nil else { return }
-            if info.standard { settleTabs(w.app, w.id, "created") }
+            if info.standard { settleTabs(w.app, w.id) }
             let spaces = Private.displaySpaces()
             let key = placeKey(info, spaces: spaces)
             let target: CGWindowID? = key.flatMap { k in
@@ -191,7 +189,7 @@ final class Manager {
             guard Self.isFrontmost(pid) else { return }
             front = id; frontApp = pid
             focused = id.flatMap { windows[$0] != nil ? $0 : nil }
-            if let id { settleTabs(pid, id, "focused") }
+            if let id { settleTabs(pid, id) }
         case .moved(let id, let heldAt):
             floatMoved(id)
             windowChanged(id, resized: false, heldAt: heldAt)
@@ -205,7 +203,7 @@ final class Manager {
 
     /// Each macOS tab is a window of its own. Once things settle after a window is focused or created: if one of its
     /// app's tiled windows on that Space is now behind a tab, the visible one takes its tile.
-    private func settleTabs(_ pid: pid_t, _ id: CGWindowID, _ event: String) {
+    private func settleTabs(_ pid: pid_t, _ id: CGWindowID) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, let watcher = self.tracker.appWatcher(pid) else { return }
@@ -218,12 +216,6 @@ final class Manager {
                 watcher.queue.async {
                     let all = AXWindow.all(ofApp: pid)
                     let listed = Set(all.map(\.id))
-                    func state(_ w: CGWindowID) -> String {
-                        let screen = Private.isOnScreen(w).map { $0 ? "on-screen" : "off-screen" } ?? "gone"
-                        return "\(w) \(screen) spaces=\(Private.spaces(ofWindow: w)) \(listed.contains(w) ? "listed" : "unlisted")"
-                    }
-                    Log.info("tabs? \(event) \(state(id)) \(key == nil ? "no tile" : "tiled"); also tiled: "
-                             + others.map(state).joined(separator: ", ") + "; app lists \(listed.count)")
                     // Not listed itself (hidden again by now, or the app didn't answer): nothing to go by.
                     guard let visible = all.first(where: { $0.id == id }) else { return }
                     let hidden = others.filter {
@@ -268,24 +260,6 @@ final class Manager {
         Log.info("tab \(w.id) takes the tile of \(old) on \(key)")
         retile(key)
         updateBorder()
-    }
-
-    // MARK: - Diagnostics (BUGS.md 39; it changes nothing)
-
-    /// A move that wasn't taken for a drag (`why`): if the window is still off its tile once things settle, log it.
-    func checkLeftOffTile(_ id: CGWindowID, _ why: String) {
-        guard offTileChecks.insert(id).inserted else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.offTileChecks.remove(id)
-                guard self.running, self.drag == nil, !self.fixedSize.contains(id), let key = self.keyOf[id],
-                      self.showingKeys().contains(key), let screen = self.screen(key.display),
-                      let tile = self.trees[key]?.frames(in: screen.usable, gap: self.gap, zoomed: self.zoomed[key])[id],
-                      let now = Private.bounds(of: id), !Self.close(now, tile) else { return }
-                Log.info("off its tile: \(id) at \(now), tile \(tile); its move wasn't a drag: \(why)")
-            }
-        }
     }
 
     private static func onScreenOrder(_ all: [(AXWindow, WindowInfo, String?)]) -> [(AXWindow, WindowInfo, String?)] {
@@ -495,9 +469,6 @@ final class Manager {
                 // isn't enough: a window being created or leaving full screen has none for a moment.
                 if existing?.contains(id) ?? true {
                     let spaces = Private.spaces(ofWindow: id)
-                    if spaces.isEmpty {
-                        Log.info("spaces: \(id) kept, on no Space, \(all.contains { $0.0.id == id } ? "listed" : "unlisted")")
-                    }
                     guard !spaces.isEmpty && !spaces.contains(key.space) else { continue }
                 }
                 remove(id, retileAfter: false)

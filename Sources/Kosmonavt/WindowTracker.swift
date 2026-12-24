@@ -163,15 +163,8 @@ final class AppWatcher: @unchecked Sendable {
             watch(w)
             send(.created(w, info, bundleID))
         case kAXFocusedWindowChangedNotification:
-            if let w = lookup(el) ?? AXWindow(app: pid, element: el) {
-                Log.info("tabs? focus event \(w.id)")
-                send(.focused(w.id, pid))
-                return
-            }
             // The event can come without a usable window: ask the app.
-            let now = focusedWindow()?.id
-            Log.info("tabs? focus event without a window; the app says \(now.map(String.init) ?? "none")")
-            send(.focused(now, pid))
+            send(.focused((lookup(el) ?? AXWindow(app: pid, element: el) ?? focusedWindow())?.id, pid))
         case kAXMainWindowChangedNotification: reportFocus()
         case kAXUIElementDestroyedNotification:
             guard let w = lookup(el) else { return }

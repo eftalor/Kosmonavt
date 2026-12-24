@@ -29,16 +29,13 @@ extension Manager {
             return
         }
         let thrownAt = heldAt == nil ? press?.thrown(id, now: Date()) : nil
-        guard let heldAt = heldAt ?? thrownAt else { checkLeftOffTile(id, "button already up"); return }
+        guard let heldAt = heldAt ?? thrownAt else { return }
         if heldAt <= dragEnded { return }   // the last of a drag that's already finished
-        if let until = selfMoved[id], until > Date() { checkLeftOffTile(id, "just moved by Kosmonavt"); return }
+        if let until = selfMoved[id], until > Date() { return }
         // Only the window the user holds: the pointer is on it (an app moving itself while the button is down
         // elsewhere isn't a drag). A little slack for the resize handles outside the frame. A throw's press was on it.
         let p = Self.pointerAX()
-        guard let bounds = Private.bounds(of: id), thrownAt != nil || bounds.insetBy(dx: -8, dy: -8).contains(p) else {
-            checkLeftOffTile(id, "pointer not on it")
-            return
-        }
+        guard let bounds = Private.bounds(of: id), thrownAt != nil || bounds.insetBy(dx: -8, dy: -8).contains(p) else { return }
         let spaces = Private.displaySpaces()
         drag = DragState(id: id, source: source, resizing: resized, screens: Screens.current(),
                          active: spaces.active, fullScreen: spaces.fullScreen, wasZoomed: zoomed[source] == id)
