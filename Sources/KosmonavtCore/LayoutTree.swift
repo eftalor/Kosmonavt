@@ -87,6 +87,14 @@ public struct LayoutTree: Sendable, Equatable {
         if let r = root { root = sw(r) }
     }
 
+    /// `new` takes `old`'s tile, giving up its own if it has one; `old` leaves the tree. Nothing changes when `old`
+    /// isn't in it.
+    public mutating func takeTile(of old: WindowKey, by new: WindowKey) {
+        guard old != new, windows.contains(old) else { return }
+        remove(new)
+        swap(old, new)
+    }
+
     /// Every split in half. False, and the tree unchanged, when the tiles wouldn't fit.
     @discardableResult
     public mutating func resetRatios(area: CGRect, gap: CGFloat = 0) -> Bool {

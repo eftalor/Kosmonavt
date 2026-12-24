@@ -145,7 +145,7 @@ final class Manager {
             // Helper windows (popovers, tooltips) come and go all the time: logged once, by their float reason.
             if info.standard { Log.info("created \(w.id)") }
             guard windows[w.id] == nil else { return }
-            if info.standard { logTabs(w.app, w.id, "created") }
+            if info.standard { settleTabs(w.app, w.id, "created") }
             let spaces = Private.displaySpaces()
             let key = placeKey(info, spaces: spaces)
             let target: CGWindowID? = key.flatMap { k in
@@ -187,7 +187,7 @@ final class Manager {
             guard Self.isFrontmost(pid) else { return }
             front = id; frontApp = pid
             focused = id.flatMap { windows[$0] != nil ? $0 : nil }
-            if let id { logTabs(pid, id, "focused") }
+            if let id { settleTabs(pid, id, "focused") }
         case .moved(let id, let heldAt):
             floatMoved(id)
             windowChanged(id, resized: false, heldAt: heldAt)
@@ -197,31 +197,76 @@ final class Manager {
         }
     }
 
-    // MARK: - Diagnostics (BUGS.md 38 and 39; they change nothing)
+    // MARK: - macOS tabs
 
-    /// Does a window behind a macOS tab still hold a tile? Once things settle, logs what macOS says about the app's
-    /// other tiled windows on that Space, next to the one just focused or created.
-    private func logTabs(_ pid: pid_t, _ id: CGWindowID, _ event: String) {
+    /// Each macOS tab is a window of its own. Once things settle after a window is focused or created: if one of its
+    /// app's tiled windows on that Space is now behind a tab, the visible one takes its tile.
+    private func settleTabs(_ pid: pid_t, _ id: CGWindowID, _ event: String) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, let queue = self.tracker.appWatcher(pid)?.queue else { return }
+                guard let self, let watcher = self.tracker.appWatcher(pid) else { return }
                 let key = self.keyOf[id]
                 let others = self.windows.values.filter {
                     $0.app == pid && $0.id != id && (key == nil || self.keyOf[$0.id] == key)
                 }.map(\.id).sorted()
                 guard !others.isEmpty else { return }
-                queue.async {
-                    let listed = Set(AXWindow.all(ofApp: pid).map(\.id))
+                let tiled = Set(self.windows.keys)
+                watcher.queue.async {
+                    let all = AXWindow.all(ofApp: pid)
+                    let listed = Set(all.map(\.id))
                     func state(_ w: CGWindowID) -> String {
                         let screen = Private.isOnScreen(w).map { $0 ? "on-screen" : "off-screen" } ?? "gone"
                         return "\(w) \(screen) spaces=\(Private.spaces(ofWindow: w)) \(listed.contains(w) ? "listed" : "unlisted")"
                     }
                     Log.info("tabs? \(event) \(state(id)) \(key == nil ? "no tile" : "tiled"); also tiled: "
                              + others.map(state).joined(separator: ", ") + "; app lists \(listed.count)")
+                    // Not listed itself (hidden again by now, or the app didn't answer): nothing to go by.
+                    guard let visible = all.first(where: { $0.id == id }) else { return }
+                    let hidden = others.filter {
+                        HiddenTab.isHidden(onScreen: Private.isOnScreen($0), spaces: Private.spaces(ofWindow: $0),
+                                           listed: listed.contains($0))
+                    }
+                    guard !hidden.isEmpty else { return }
+                    // A tab switch can go unheard until the next window opens (⌘N): the visible tab is then the one
+                    // without a tile, not the new window, so those come first.
+                    let candidates = (all.filter { $0.id != id && !tiled.contains($0.id) && key != nil } + [visible])
+                        .compactMap { w in WindowInfo(w).map { (w, $0) } }
+                    let bundle = watcher.bundleID
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { for old in hidden { self.tabSwitched(from: old, to: candidates, bundle) } }
+                    }
                 }
             }
         }
     }
+
+    /// The tab `old` is hidden: the first of `candidates` that tiles on its Space takes its tile. If none does (they
+    /// float, or are on another Space), the tile closes.
+    private func tabSwitched(from old: CGWindowID, to candidates: [(AXWindow, WindowInfo)], _ bundle: String?) {
+        guard running, let key = keyOf[old], !inFlight.contains(old) else { return }
+        let next = candidates.first { w, info in
+            if inFlight.contains(w.id) { return false }
+            if let its = keyOf[w.id] { return its == key }
+            return floatReason(w.id, info, app: w.app, bundle: bundle) == nil && placeKey(info) == key
+                && Private.spaces(ofWindow: w.id) == [key.space]
+        }
+        guard let (w, info) = next else { remove(old); return }
+        trees[key]?.takeTile(of: old, by: w.id)
+        windows[old] = nil
+        keyOf[old] = nil
+        fixedSize.remove(old)
+        windows[w.id] = w
+        keyOf[w.id] = key
+        if originalFrame[w.id] == nil { originalFrame[w.id] = originalFrame[old] ?? info.frame }
+        floatNoted[w.id] = nil
+        if zoomed[key] == old { zoomed[key] = w.id }
+        if front == w.id || focused == old { focused = w.id }
+        Log.info("tab \(w.id) takes the tile of \(old) on \(key)")
+        retile(key)
+        updateBorder()
+    }
+
+    // MARK: - Diagnostics (BUGS.md 39; it changes nothing)
 
     /// A move that wasn't taken for a drag (`why`): if the window is still off its tile once things settle, log it.
     func checkLeftOffTile(_ id: CGWindowID, _ why: String) {

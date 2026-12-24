@@ -75,6 +75,9 @@ final class AppWatcher: @unchecked Sendable {
         }
         guard register(obs, appElement, kAXFocusedWindowChangedNotification) || lastTry else { return nil }
         observer = obs
+        // Switching macOS tabs sends this one but no focused-window change (seen with Finder). An app that refuses it is
+        // managed all the same.
+        _ = register(obs, appElement, kAXMainWindowChangedNotification)
         // Common modes: events also arrive while a menu is open (Kosmonavt's own), not only once it closes.
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
         return AXWindow.all(ofApp: pid).compactMap { w in
@@ -160,7 +163,16 @@ final class AppWatcher: @unchecked Sendable {
             watch(w)
             send(.created(w, info, bundleID))
         case kAXFocusedWindowChangedNotification:
-            send(.focused((lookup(el) ?? AXWindow(app: pid, element: el))?.id, pid))
+            if let w = lookup(el) ?? AXWindow(app: pid, element: el) {
+                Log.info("tabs? focus event \(w.id)")
+                send(.focused(w.id, pid))
+                return
+            }
+            // The event can come without a usable window: ask the app.
+            let now = focusedWindow()?.id
+            Log.info("tabs? focus event without a window; the app says \(now.map(String.init) ?? "none")")
+            send(.focused(now, pid))
+        case kAXMainWindowChangedNotification: reportFocus()
         case kAXUIElementDestroyedNotification:
             guard let w = lookup(el) else { return }
             known.removeAll { $0.id == w.id }
