@@ -19,19 +19,25 @@ struct DragState {
 }
 
 extension Manager {
-    /// From the tracker: a managed window moved or resized. Our own frame changes are ignored for 0.5 s.
-    func windowChanged(_ id: CGWindowID, resized: Bool) {
+    /// From the tracker: a managed window moved or resized. Our own frame changes are ignored for 0.5 s. The button
+    /// counts as it was when the event arrived (`heldAt`): after a quick throw it's up again by now, and the first
+    /// `dragTick` then ends the drag at once.
+    func windowChanged(_ id: CGWindowID, resized: Bool, heldAt: Date?) {
         guard running, let source = keyOf[id] else { return }
         if var d = drag {
             if d.id == id, resized, !d.resizing { d.resizing = true; d.target = nil; drag = d; overlay.hide() }
             return
         }
-        guard NSEvent.pressedMouseButtons & 1 != 0 else { return }
-        if let until = selfMoved[id], until > Date() { return }
+        guard let heldAt else { checkLeftOffTile(id, "button already up"); return }
+        if heldAt <= dragEnded { return }   // the last of a drag that's already finished
+        if let until = selfMoved[id], until > Date() { checkLeftOffTile(id, "just moved by Kosmonavt"); return }
         // Only the window the user holds: the pointer is on it (an app moving itself while the button is down
         // elsewhere isn't a drag). A little slack for the resize handles outside the frame.
         let p = Self.pointerAX()
-        guard let bounds = Private.bounds(of: id), bounds.insetBy(dx: -8, dy: -8).contains(p) else { return }
+        guard let bounds = Private.bounds(of: id), bounds.insetBy(dx: -8, dy: -8).contains(p) else {
+            checkLeftOffTile(id, "pointer not on it")
+            return
+        }
         let spaces = Private.displaySpaces()
         drag = DragState(id: id, source: source, resizing: resized, screens: Screens.current(),
                          active: spaces.active, fullScreen: spaces.fullScreen, wasZoomed: zoomed[source] == id)
@@ -59,6 +65,7 @@ extension Manager {
     func endDrag() {
         dragTimer?.invalidate()
         dragTimer = nil
+        if drag != nil { dragEnded = Date() }
         drag = nil
         overlay.hide()
     }

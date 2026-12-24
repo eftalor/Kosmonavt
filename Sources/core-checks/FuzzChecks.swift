@@ -20,7 +20,7 @@ func layoutTreeFuzzChecks() {
     let areas = [CGRect(x: 0, y: 25, width: 1512, height: 957), CGRect(x: -1920, y: 0, width: 1920, height: 1080),
                  CGRect(x: 0, y: 0, width: 300, height: 200), CGRect(x: 10, y: 10, width: 90, height: 60)]
     var problems: [String] = []
-    var insertsFailed = 0, insertsDone = 0, roomsMade = 0
+    var insertsFailed = 0, insertsDone = 0, roomsMade = 0, flips = 0
     for seed: UInt64 in 1...40 {
         var rng = SeededRandom(state: seed)
         var tree = LayoutTree()
@@ -32,7 +32,8 @@ func layoutTreeFuzzChecks() {
             let at = "seed \(seed) step \(step)"
             let present = tree.windows
             let pick = present.randomElement(using: &rng)
-            switch Int.random(in: 0..<10, using: &rng) {
+            let fitted = !tree.frames(in: area, gap: gap).isEmpty
+            switch Int.random(in: 0..<11, using: &rng) {
             case 0...3 where model.count < 12:
                 let target: WindowKey? = Bool.random(using: &rng) ? pick : nil
                 let side: Side? = Bool.random(using: &rng) ? [Side.left, .right, .top, .bottom].randomElement(using: &rng) : nil
@@ -68,17 +69,24 @@ func layoutTreeFuzzChecks() {
                                   height: CGFloat.random(in: 100...900, using: &rng))
                 if tree.makeRoom(for: w, size: size, area: area, gap: gap) { roomsMade += 1 }
                 else if tree != before { problems.append("\(at): makeRoom said no change but changed the tree") }
-            default:
-                guard let w = pick else { tree.resetRatios(); continue }
+            case 9:
                 let before = tree
-                if tree.flipSplit(of: w) {
+                if !tree.resetRatios(area: area, gap: gap), tree != before { problems.append("\(at): refused even splits changed the tree") }
+            default:
+                guard let w = pick else { continue }
+                let before = tree
+                if tree.flipSplit(of: w, area: area, gap: gap) {
+                    flips += 1
                     var back = tree
-                    _ = back.flipSplit(of: w)
-                    if back != before { problems.append("\(at): flipping \(w) twice isn't a no-op") }
-                } else if model.count > 1 {
-                    problems.append("\(at): \(w) is in a split but flipSplit found none")
+                    // Back to a layout that didn't fit is refused.
+                    if back.flipSplit(of: w, area: area, gap: gap) ? back != before : fitted {
+                        problems.append("\(at): flipping \(w) twice isn't a no-op")
+                    }
+                } else if tree != before {
+                    problems.append("\(at): a refused flip changed the tree")
                 }
             }
+            if fitted, !model.isEmpty, tree.frames(in: area, gap: gap).isEmpty { problems.append("\(at): a layout that fitted no longer does") }
             problems += treeProblems(tree, model: model, area: area, gap: gap, at: at)
             if problems.count > 5 { break }
         }
@@ -87,6 +95,7 @@ func layoutTreeFuzzChecks() {
     check(problems.isEmpty, "fuzz: \(problems.prefix(5).joined(separator: "; "))")
     check(insertsDone > 0 && insertsFailed > 0, "fuzz: both inserts that fit and inserts with no room were tried")
     check(roomsMade > 0, "fuzz: makeRoom changed a tree at least once")
+    check(flips > 0, "fuzz: a split was flipped at least once")
 }
 
 /// What's wrong with a tree: windows not as expected, or tiles outside the area or overlapping.

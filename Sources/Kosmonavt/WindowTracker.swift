@@ -29,8 +29,10 @@ enum TrackerEvent: Sendable {
     case existing([(AXWindow, WindowInfo, String?)])   // every window at start or rescan, with bundle IDs
     case created(AXWindow, WindowInfo, String?)
     case destroyed(CGWindowID)
-    case moved(CGWindowID)
-    case resized(CGWindowID)
+    /// `heldAt`: when the event reached Kosmonavt, if the mouse button was down then (nil: it was up). Read before the
+    /// app's queue, which can hold the event until after a quick drag's release.
+    case moved(CGWindowID, heldAt: Date?)
+    case resized(CGWindowID, heldAt: Date?)
     case focused(CGWindowID?, pid_t)   // nil: the app has no focused window
     case minimized(CGWindowID)
     case appTerminated(pid_t)
@@ -46,6 +48,7 @@ final class AppWatcher: @unchecked Sendable {
     private let appElement: AXUIElement
     private var observer: AXObserver?
     private var known: [AXWindow] = []          // touched only on `queue`
+    private var watched: Set<CGWindowID> = []   // known, with every notification registered; touched only on `queue`
     private var stopped = false                  // touched only on `queue`
     fileprivate let send: @Sendable (TrackerEvent) -> Void
 
@@ -103,6 +106,7 @@ final class AppWatcher: @unchecked Sendable {
         queue.async {
             self.stopped = true
             self.known = []
+            self.watched = []
             guard let obs = self.observer else { return }
             self.observer = nil
             nonisolated(unsafe) let o = obs
@@ -113,15 +117,17 @@ final class AppWatcher: @unchecked Sendable {
         }
     }
 
-    /// Known only once every notification is registered: a busy app can refuse, and the next snapshot (or switch to
+    /// Watched only once every notification is registered: a busy app can refuse, and the next snapshot (or switch to
     /// the app) then tries again. Stops at the first refusal, since each one can take the full 0.5 s timeout.
+    /// Known as soon as the first one is (its destruction), so the events that do arrive find their window.
     private func watch(_ w: AXWindow) {
-        guard let obs = observer, !known.contains(where: { $0.id == w.id }) else { return }
+        guard let obs = observer, !watched.contains(w.id) else { return }
         for n in [kAXUIElementDestroyedNotification, kAXWindowMovedNotification, kAXWindowResizedNotification,
                   kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification] {
             guard register(obs, w.element, n) else { return }
+            if !known.contains(where: { $0.id == w.id }) { known.append(w) }
         }
-        known.append(w)
+        watched.insert(w.id)
     }
 
     /// False when it's worth trying again. Registered by an earlier try, or never supported by this element: done.
@@ -146,7 +152,7 @@ final class AppWatcher: @unchecked Sendable {
     private func lookup(_ el: AXUIElement) -> AXWindow? { known.first { CFEqual($0.element, el) } }
 
     /// Runs on `queue`. A callback that was already on its way when the watcher stopped is dropped.
-    fileprivate func handle(_ name: String, _ el: AXUIElement) {
+    fileprivate func handle(_ name: String, _ el: AXUIElement, heldAt: Date?) {
         guard !stopped else { return }
         switch name {
         case kAXWindowCreatedNotification, kAXWindowDeminiaturizedNotification:
@@ -158,9 +164,10 @@ final class AppWatcher: @unchecked Sendable {
         case kAXUIElementDestroyedNotification:
             guard let w = lookup(el) else { return }
             known.removeAll { $0.id == w.id }
+            watched.remove(w.id)
             send(.destroyed(w.id))
-        case kAXWindowMovedNotification: if let w = lookup(el) { send(.moved(w.id)) }
-        case kAXWindowResizedNotification: if let w = lookup(el) { send(.resized(w.id)) }
+        case kAXWindowMovedNotification: if let w = lookup(el) { send(.moved(w.id, heldAt: heldAt)) }
+        case kAXWindowResizedNotification: if let w = lookup(el) { send(.resized(w.id, heldAt: heldAt)) }
         case kAXWindowMiniaturizedNotification: if let w = lookup(el) { send(.minimized(w.id)) }
         default: break
         }
@@ -180,7 +187,8 @@ private func axCallback(_ obs: AXObserver, _ el: AXUIElement, _ name: CFString, 
     let watcher = Unmanaged<AppWatcher>.fromOpaque(refcon).takeUnretainedValue()
     let n = name as String
     nonisolated(unsafe) let element = el
-    watcher.queue.async { watcher.handle(n, element) }
+    let heldAt = NSEvent.pressedMouseButtons & 1 != 0 ? Date() : nil
+    watcher.queue.async { watcher.handle(n, element, heldAt: heldAt) }
 }
 
 /// Watches running apps and reports window changes to `onEvent` on the main thread.

@@ -60,6 +60,10 @@ final class Manager {
     /// The drag or resize in progress (DragController.swift), its 30 Hz timer, and the drop preview.
     var drag: DragState?
     var dragTimer: Timer?
+    /// When the last drag ended: events that arrived before it belong to it.
+    var dragEnded = Date.distantPast
+    /// Windows with a `checkLeftOffTile` on its way.
+    private var offTileChecks: Set<CGWindowID> = []
     let overlay = OverlayWindow()
     /// Windows we just moved ourselves: their move events aren't the user's drags.
     var selfMoved: [CGWindowID: Date] = [:]
@@ -141,6 +145,7 @@ final class Manager {
             // Helper windows (popovers, tooltips) come and go all the time: logged once, by their float reason.
             if info.standard { Log.info("created \(w.id)") }
             guard windows[w.id] == nil else { return }
+            if info.standard { logTabs(w.app, w.id, "created") }
             let spaces = Private.displaySpaces()
             let key = placeKey(info, spaces: spaces)
             let target: CGWindowID? = key.flatMap { k in
@@ -182,12 +187,55 @@ final class Manager {
             guard Self.isFrontmost(pid) else { return }
             front = id; frontApp = pid
             focused = id.flatMap { windows[$0] != nil ? $0 : nil }
-        case .moved(let id):
+            if let id { logTabs(pid, id, "focused") }
+        case .moved(let id, let heldAt):
             floatMoved(id)
-            windowChanged(id, resized: false)
-        case .resized(let id):
+            windowChanged(id, resized: false, heldAt: heldAt)
+        case .resized(let id, let heldAt):
             floatMoved(id)
-            windowChanged(id, resized: true)
+            windowChanged(id, resized: true, heldAt: heldAt)
+        }
+    }
+
+    // MARK: - Diagnostics (BUGS.md 38 and 39; they change nothing)
+
+    /// Does a window behind a macOS tab still hold a tile? Once things settle, logs what macOS says about the app's
+    /// other tiled windows on that Space, next to the one just focused or created.
+    private func logTabs(_ pid: pid_t, _ id: CGWindowID, _ event: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let queue = self.tracker.appWatcher(pid)?.queue else { return }
+                let key = self.keyOf[id]
+                let others = self.windows.values.filter {
+                    $0.app == pid && $0.id != id && (key == nil || self.keyOf[$0.id] == key)
+                }.map(\.id).sorted()
+                guard !others.isEmpty else { return }
+                queue.async {
+                    let listed = Set(AXWindow.all(ofApp: pid).map(\.id))
+                    func state(_ w: CGWindowID) -> String {
+                        let screen = Private.isOnScreen(w).map { $0 ? "on-screen" : "off-screen" } ?? "gone"
+                        return "\(w) \(screen) spaces=\(Private.spaces(ofWindow: w)) \(listed.contains(w) ? "listed" : "unlisted")"
+                    }
+                    Log.info("tabs? \(event) \(state(id)) \(key == nil ? "no tile" : "tiled"); also tiled: "
+                             + others.map(state).joined(separator: ", ") + "; app lists \(listed.count)")
+                }
+            }
+        }
+    }
+
+    /// A move that wasn't taken for a drag (`why`): if the window is still off its tile once things settle, log it.
+    func checkLeftOffTile(_ id: CGWindowID, _ why: String) {
+        guard offTileChecks.insert(id).inserted else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.offTileChecks.remove(id)
+                guard self.running, self.drag == nil, !self.fixedSize.contains(id), let key = self.keyOf[id],
+                      self.showingKeys().contains(key), let screen = self.screen(key.display),
+                      let tile = self.trees[key]?.frames(in: screen.usable, gap: self.gap, zoomed: self.zoomed[key])[id],
+                      let now = Private.bounds(of: id), !Self.close(now, tile) else { return }
+                Log.info("off its tile: \(id) at \(now), tile \(tile); its move wasn't a drag: \(why)")
+            }
         }
     }
 
@@ -398,6 +446,9 @@ final class Manager {
                 // isn't enough: a window being created or leaving full screen has none for a moment.
                 if existing?.contains(id) ?? true {
                     let spaces = Private.spaces(ofWindow: id)
+                    if spaces.isEmpty {
+                        Log.info("spaces: \(id) kept, on no Space, \(all.contains { $0.0.id == id } ? "listed" : "unlisted")")
+                    }
                     guard !spaces.isEmpty && !spaces.contains(key.space) else { continue }
                 }
                 remove(id, retileAfter: false)
@@ -630,7 +681,8 @@ final class Manager {
     private func flipSplitFocused() {
         withFocused { w, _ in
             guard self.running, let w, let key = self.keyOf[w.id], var tree = self.trees[key],
-                  tree.flipSplit(of: w.id) else { Log.info("flip: no split to flip"); return }
+                  let screen = self.screen(key.display),
+                  tree.flipSplit(of: w.id, area: screen.usable, gap: self.gap) else { Log.info("flip: no split to flip, or no room"); return }
             self.trees[key] = tree
             self.zoomed[key] = nil
             Log.info("flip split of \(w.id) on \(key)")
@@ -650,8 +702,11 @@ final class Manager {
             } else if let s = Self.pointerScreen() {
                 key = self.currentKey(for: s.uuid)
             }
-            guard let key, var tree = self.trees[key] else { Log.info("even splits: nothing tiled here"); return }
-            tree.resetRatios()
+            guard let key, var tree = self.trees[key], let screen = self.screen(key.display) else {
+                Log.info("even splits: nothing tiled here")
+                return
+            }
+            guard tree.resetRatios(area: screen.usable, gap: self.gap) else { Log.info("even splits on \(key): no room"); return }
             self.trees[key] = tree
             Log.info("even splits on \(key)")
             self.retile(key)

@@ -31,9 +31,11 @@ private func distance(_ p: CGPoint, _ r: CGRect) -> CGFloat {
     hypot(max(r.minX - p.x, 0, p.x - r.maxX), max(r.minY - p.y, 0, p.y - r.maxY))
 }
 
-/// The frame the dragged window would get: `apply` on a copy (nil when it floats).
+/// The frame the dragged window would get: `apply` on a copy (nil when it floats). A swap with a window of another
+/// screen's tree trades tiles, so it gets that window's whole tile.
 public func previewFrame(for t: DropTarget, tree: LayoutTree, dragged: WindowKey, area: CGRect, gap: CGFloat) -> CGRect? {
     if t == .free { return nil }
+    if case .swap(let other) = t, !tree.windows.contains(dragged) { return tree.frames(in: area, gap: gap)[other] }
     var copy = tree
     apply(t, to: &copy, dragged: dragged, area: area, gap: gap)
     return copy.frames(in: area, gap: gap)[dragged]

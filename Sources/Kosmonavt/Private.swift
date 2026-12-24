@@ -57,11 +57,18 @@ enum Private {
 
     /// A window's bounds from the window server (top-left origin, like Accessibility), without asking its app.
     static func bounds(of id: CGWindowID) -> CGRect? {
+        (description(of: id)?[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+    }
+
+    /// Whether the window server has the window on screen; nil when it doesn't have it at all.
+    static func isOnScreen(_ id: CGWindowID) -> Bool? {
+        description(of: id).map { $0[kCGWindowIsOnscreen as String] as? Bool ?? false }
+    }
+
+    private static func description(of id: CGWindowID) -> [String: Any]? {
         var value = UnsafeRawPointer(bitPattern: UInt(id))
-        guard value != nil, let arr = CFArrayCreate(nil, &value, 1, nil),
-              let desc = CGWindowListCreateDescriptionFromArray(arr) as? [[String: Any]],
-              let b = desc.first?[kCGWindowBounds as String] as? NSDictionary else { return nil }
-        return CGRect(dictionaryRepresentation: b)
+        guard value != nil, let arr = CFArrayCreate(nil, &value, 1, nil) else { return nil }
+        return (CGWindowListCreateDescriptionFromArray(arr) as? [[String: Any]])?.first
     }
 
     /// The Spaces a window is on (more than one for "all desktops" windows).

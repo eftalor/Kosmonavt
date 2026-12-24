@@ -94,6 +94,59 @@ func narrowSplitChecks() {
     check(!gapped.insertAtScreenEdge(2, side: .left, area: narrow, gap: 8), "narrow: the gap counts at a screen side")
 }
 
+/// Moving, turning or evening out dividers never leaves a tile too small to apply: refused, the tree as it was.
+func sliverChecks() {
+    func row(_ width: CGFloat, _ height: CGFloat) -> (tree: LayoutTree, area: CGRect) {   // 1 | 2
+        let area = CGRect(x: 0, y: 0, width: width, height: height)
+        var t = LayoutTree()
+        for w: WindowKey in [1, 2] { t.insert(w, splitting: nil, side: .right, area: area) }
+        return (t, area)
+    }
+    let (two, area) = row(200, 100)
+    var resized = two
+    resized.resize(1, to: CGRect(x: 0, y: 0, width: 190, height: 100), area: area, gap: 0)   // 170 | 30 at the 0.85 limit
+    checkEqual(resized, two, "sliver: a resize that leaves the neighbour 30 pt is refused")
+    resized.resize(1, to: CGRect(x: 0, y: 0, width: 160, height: 100), area: area, gap: 0)
+    checkEqual(resized.frames(in: area, gap: 0)[2]?.width, 40, "sliver: a resize that leaves 40 pt is taken")
+    var gapped = two
+    gapped.resize(1, to: CGRect(x: 8, y: 8, width: 140, height: 84), area: area, gap: 8)     // 140 | 36
+    checkEqual(gapped, two, "sliver: the gap counts in a resize")
+
+    var room = two
+    check(!room.makeRoom(for: 1, size: CGSize(width: 190, height: 100), area: area, gap: 0), "sliver: make room says no")
+    checkEqual(room, two, "sliver: make room leaves the tree unchanged")
+
+    let (low, lowArea) = row(200, 70)
+    var flipped = low
+    check(!flipped.flipSplit(of: 1, area: lowArea), "sliver: a flip into 35 pt rows is refused")
+    checkEqual(flipped, low, "sliver: a refused flip leaves the tree unchanged")
+    var flippedGap = row(200, 100).tree
+    check(!flippedGap.flipSplit(of: 1, area: area, gap: 8), "sliver: the gap counts in a flip (38 pt rows)")
+
+    var (uneven, narrow) = row(150, 70)                                                       // 1 | 3 | 2, 50 pt each
+    uneven.resize(1, to: CGRect(x: 0, y: 0, width: 100, height: 70), area: narrow, gap: 0)
+    check(uneven.insert(3, splitting: 1, side: .right, area: narrow), "sliver: three tiles of 50 fit")
+    let before = uneven
+    check(!uneven.resetRatios(area: narrow), "sliver: even splits into 37.5 pt tiles are refused")
+    checkEqual(uneven, before, "sliver: refused even splits leave the tree unchanged")
+}
+
+/// The focused tile is too narrow to split but the largest one isn't: a new window goes there instead of floating.
+func largestTileFallbackChecks() {
+    let area = CGRect(x: 0, y: 0, width: 200, height: 70)
+    var two = LayoutTree()                                                                    // 1 (50) | 2 (150)
+    for w: WindowKey in [1, 2] { two.insert(w, splitting: nil, side: .right, area: area) }
+    two.resize(1, to: CGRect(x: 0, y: 0, width: 50, height: 70), area: area, gap: 0)
+    var t = two
+    check(t.insert(3, splitting: 1, side: nil, area: area), "fallback: a new window finds the largest tile")
+    checkEqual(t.frames(in: area, gap: 0), [1: CGRect(x: 0, y: 0, width: 50, height: 70), 2: CGRect(x: 50, y: 0, width: 75, height: 70),
+                                            3: CGRect(x: 125, y: 0, width: 75, height: 70)], "fallback: it splits the largest tile")
+    var asked = two
+    check(!asked.insert(3, splitting: 1, side: .right, area: area), "fallback: a drop on a tile's side doesn't go elsewhere")
+    checkEqual(asked, two, "fallback: a refused drop leaves the tree unchanged")
+    check(!t.insert(4, splitting: 1, side: nil, area: area), "fallback: no tile has room, so it still says no")
+}
+
 /// A floating window put in the middle of its screen.
 func centredChecks() {
     let usable = CGRect(x: 100, y: 50, width: 1000, height: 600)

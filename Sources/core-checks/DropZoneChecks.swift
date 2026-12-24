@@ -33,6 +33,8 @@ func dropZoneChecks() {
                CGRect(x: 500, y: 0, width: 250, height: 600), "preview of split left")
     checkEqual(previewFrame(for: .free, tree: tree, dragged: 3, area: area, gap: 0), nil, "no preview when free")
     checkEqual(previewFrame(for: .swap(2), tree: tree, dragged: 1, area: area, gap: 0), t2, "preview of a swap")
+    checkEqual(previewFrame(for: .swap(2), tree: tree, dragged: 3, area: area, gap: 0), t2,
+               "preview of a swap across screens: the whole tile, as the drop gives it")
     checkEqual(previewFrame(for: .stay, tree: tree, dragged: 1, area: area, gap: 0), t1, "preview of stay: its own tile")
     checkEqual(previewFrame(for: .screenEdge(.left), tree: tree, dragged: 3, area: area, gap: 0),
                CGRect(x: 0, y: 0, width: 500, height: 600), "preview of the left screen side")

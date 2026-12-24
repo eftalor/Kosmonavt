@@ -13,6 +13,8 @@ func runAllChecks() {
     zoomChecks()
     noRoomChecks()
     narrowSplitChecks()
+    sliverChecks()
+    largestTileFallbackChecks()
     twoEdgeResizeChecks()
     centredChecks()
     floatBorderChecks()

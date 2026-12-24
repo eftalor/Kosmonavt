@@ -59,7 +59,7 @@ func layoutTreeChecks() {
     checkEqual(rs.frames(in: area, gap: 0)[1], r(0, 0, 850, 600), "resize clamps to 0.85")
     rs.resize(2, to: r(300, 0, 700, 600), area: area, gap: 0)
     checkEqual(rs.frames(in: area, gap: 0)[1], r(0, 0, 300, 600), "resize by left edge of 2")
-    rs.resetRatios()
+    check(rs.resetRatios(area: area), "reset ratios: fits")
     checkEqual(rs.frames(in: area, gap: 0)[1], r(0, 0, 500, 600), "reset ratios")
 
     var rs3 = tree([1, 2, 3])

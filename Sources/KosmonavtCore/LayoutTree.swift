@@ -32,14 +32,17 @@ public struct LayoutTree: Sendable, Equatable {
     public var isEmpty: Bool { root == nil }
 
     /// Splits `target` (or, when it's missing, the largest tile) to add `w`. False, and the tree unchanged, when
-    /// there's no room: the area can't fit the tiles it has, or wouldn't after the split (`frames` is empty).
+    /// there's no room: the area can't fit the tiles it has, or wouldn't after the split (`frames` is empty). With no
+    /// `side` asked for, a `target` too small to split gives way to the largest tile.
     @discardableResult
     public mutating func insert(_ w: WindowKey, splitting target: WindowKey?, side: Side?, area: CGRect, gap: CGFloat = 0) -> Bool {
         guard let r = root else { root = .leaf(w); return true }
         let all = frames(in: area, gap: 0)
         guard let t = target.flatMap({ all[$0] != nil ? $0 : nil }) ?? largest(in: area), let f = all[t] else { return false }
         let s = side ?? (f.width >= f.height ? .right : .bottom)
-        return setRoot(Self.replace(r, leaf: t, with: Self.pair(.leaf(w), .leaf(t), newSide: s)), ifFits: area, gap: gap)
+        if setRoot(Self.replace(r, leaf: t, with: Self.pair(.leaf(w), .leaf(t), newSide: s)), ifFits: area, gap: gap) { return true }
+        guard side == nil, let big = largest(in: area), big != t else { return false }
+        return insert(w, splitting: big, side: nil, area: area, gap: gap)
     }
 
     /// Gives `w` that whole side of the area. False, and the tree unchanged, when the tiles wouldn't fit.
@@ -84,19 +87,23 @@ public struct LayoutTree: Sendable, Equatable {
         if let r = root { root = sw(r) }
     }
 
-    public mutating func resetRatios() {
+    /// Every split in half. False, and the tree unchanged, when the tiles wouldn't fit.
+    @discardableResult
+    public mutating func resetRatios(area: CGRect, gap: CGFloat = 0) -> Bool {
         func reset(_ n: Node) -> Node {
             switch n {
             case .leaf: return n
             case .split(let h, _, let a, let b): return .split(horizontal: h, ratio: 0.5, reset(a), reset(b))
             }
         }
-        if let r = root { root = reset(r) }
+        guard let r = root else { return true }
+        return setRoot(reset(r), ifFits: area, gap: gap)
     }
 
     /// The split holding `w` turns the other way: side by side ↔ one above the other. Its ratio stays, and so
-    /// does the order (first is left or top). False when `w` isn't in the tree or is alone.
-    public mutating func flipSplit(of w: WindowKey) -> Bool {
+    /// does the order (first is left or top). False, and the tree unchanged, when `w` isn't in the tree or is alone,
+    /// or when the tiles wouldn't fit.
+    public mutating func flipSplit(of w: WindowKey, area: CGRect, gap: CGFloat = 0) -> Bool {
         func flip(_ n: Node) -> Node? {
             guard case .split(let h, let r, let a, let b) = n else { return nil }
             if a == .leaf(w) || b == .leaf(w) { return .split(horizontal: !h, ratio: r, a, b) }
@@ -105,13 +112,15 @@ public struct LayoutTree: Sendable, Equatable {
             return nil
         }
         guard let r = root, let flipped = flip(r) else { return false }
-        root = flipped
-        return true
+        return setRoot(flipped, ifFits: area, gap: gap)
     }
 
-    /// Moves the nearest ancestor divider on each edge of `w` that changed.
+    /// Moves the nearest ancestor divider on each edge of `w` that changed. The tree stays unchanged when the tiles
+    /// wouldn't fit.
     public mutating func resize(_ w: WindowKey, to newFrame: CGRect, area: CGRect, gap: CGFloat) {
         guard let old = frames(in: area, gap: gap)[w], let chain = ancestors(of: w, area: area, gap: gap) else { return }
+        let before = self
+        defer { if frames(in: area, gap: gap).isEmpty { self = before } }
         let edges: [(horizontal: Bool, wInFirst: Bool, from: CGFloat, to: CGFloat)] = [
             (true, true, old.maxX, newFrame.maxX), (true, false, old.minX, newFrame.minX),
             (false, true, old.maxY, newFrame.maxY), (false, false, old.minY, newFrame.minY)]
@@ -136,7 +145,7 @@ public struct LayoutTree: Sendable, Equatable {
     /// A window that keeps a size bigger than its tile (an app's minimum size): its tile grows to that size,
     /// within the area, and its neighbours shrink. It grows away from the area's edge it touches (right when it
     /// can, left from the right edge; down, or up from the bottom). False when the tree doesn't change: it fits,
-    /// or the dividers already give it all they can.
+    /// the dividers already give it all they can, or a neighbour would get too small to apply.
     public mutating func makeRoom(for w: WindowKey, size: CGSize, area: CGRect, gap: CGFloat) -> Bool {
         guard let tile = frames(in: area, gap: gap)[w] else { return false }
         let inner = area.insetBy(dx: gap, dy: gap)

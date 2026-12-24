@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+Fixes from three review rounds after 0.8.2. No new features, no config changes.
+
+### Fixes
+
+- A window or app that refuses an Accessibility notification for a moment (a busy app) is tried again, instead of its
+  moves or its closing going unnoticed from then on.
+- An app that becomes a regular app after its launch is managed when you switch to it.
+- A new window, a drop, a resize, ⌃⌥R, ⌃⌥= or making room for a big window is refused when it would leave a tile too
+  small to use (under 40 pt). Before, that whole Space stopped tiling.
+- When the focused tile is too small to split, a new window splits the largest tile instead of floating.
+- Resizing a window by two opposite edges at once puts both edges where you left them.
+- Swapping windows across screens always works when both are tiled: each takes the other's tile, and the drop preview shows
+  that whole tile.
+- A quick throw whose move event waited behind other work for that app is treated as a drag, so the window goes back to
+  its tile instead of staying where it landed.
+- When macOS can't say which windows exist, none are dropped from the layout as closed.
+- Pausing and resuming no longer lets an old report take the focus border away.
+
+### Known issue
+
+- In an app with macOS tabs, a tab that's behind another may keep an empty tile. Not confirmed yet: the log now has `tabs?`
+  lines to settle it (BUGS.md, item 38).
+
+### Internal
+
+- The app is signed with the hardened runtime, so nothing can load code into Kosmonavt and use its Accessibility permission.
+- The log says when a window stays off its tile after a move that wasn't taken for a drag (`off its tile`).
+
 ## 0.8.2
 
 Three fixes. No new features, no config changes.
