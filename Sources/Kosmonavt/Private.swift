@@ -46,12 +46,12 @@ enum Private {
     }
 
     /// Which of these windows the window server still has, from one read (public CoreGraphics call; no Screen
-    /// Recording needed). Empty if the read fails, as if they were all gone.
-    static func existingWindows(_ ids: [CGWindowID]) -> Set<CGWindowID> {
+    /// Recording needed). Nil if the read fails: that says nothing about the windows.
+    static func existingWindows(_ ids: [CGWindowID]) -> Set<CGWindowID>? {
         var values = ids.filter { $0 != 0 }.map { UnsafeRawPointer(bitPattern: UInt($0)) }
-        guard !values.isEmpty,
-              let arr = values.withUnsafeMutableBufferPointer({ CFArrayCreate(nil, $0.baseAddress, $0.count, nil) }),
-              let desc = CGWindowListCreateDescriptionFromArray(arr) as? [[String: Any]] else { return [] }
+        guard !values.isEmpty else { return [] }
+        guard let arr = values.withUnsafeMutableBufferPointer({ CFArrayCreate(nil, $0.baseAddress, $0.count, nil) }),
+              let desc = CGWindowListCreateDescriptionFromArray(arr) as? [[String: Any]] else { return nil }
         return Set(desc.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value })
     }
 

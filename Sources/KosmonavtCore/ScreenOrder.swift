@@ -29,9 +29,4 @@ public enum ScreenOrder {
             }
         }.sorted { dist($0.frame) < dist($1.frame) }.map(\.id)
     }
-
-    /// The nearest screen whose centre lies on `side` of this one's centre.
-    public static func next(from id: String, toward side: Side, in s: [Screen]) -> String? {
-        inDirection(from: id, toward: side, in: s).first
-    }
 }

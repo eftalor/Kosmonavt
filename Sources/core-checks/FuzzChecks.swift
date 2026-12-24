@@ -37,8 +37,9 @@ func layoutTreeFuzzChecks() {
                 let target: WindowKey? = Bool.random(using: &rng) ? pick : nil
                 let side: Side? = Bool.random(using: &rng) ? [Side.left, .right, .top, .bottom].randomElement(using: &rng) : nil
                 let before = tree
-                if tree.insert(next, splitting: target, side: side, area: area) {
+                if tree.insert(next, splitting: target, side: side, area: area, gap: gap) {
                     model.insert(next); insertsDone += 1
+                    if model.count > 1, tree.frames(in: area, gap: gap).isEmpty { problems.append("\(at): an insert left no frames") }
                 } else {
                     insertsFailed += 1
                     if tree != before { problems.append("\(at): a failed insert changed the tree") }

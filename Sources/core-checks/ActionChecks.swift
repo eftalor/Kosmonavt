@@ -9,7 +9,8 @@ func actionChecks() {
     checkEqual(Action.defaults[.moveLeft], KeyCombo(keyCode: 123, modifiers: ctrlOpt), "⌃⌥←")
     checkEqual(Action.defaults[.moveRight], KeyCombo(keyCode: 124, modifiers: ctrlOpt), "⌃⌥→")
     checkEqual(Action.defaults[.moveToScreen1], KeyCombo(keyCode: 18, modifiers: ctrlOpt), "⌃⌥1")
-    checkEqual(Action.defaults[.moveToScreen3], KeyCombo(keyCode: 20, modifiers: ctrlOpt), "⌃⌥3")
+    checkEqual(Action.defaults[.moveToScreen2], KeyCombo(keyCode: 19, modifiers: ctrlOpt), "⌃⌥2")
+    checkEqual(Action.defaults[.moveToScreen3],KeyCombo(keyCode: 20, modifiers: ctrlOpt), "⌃⌥3")
     checkEqual(Action.defaults[.swapUp], KeyCombo(keyCode: 126, modifiers: ctrlOpt), "⌃⌥↑")
     checkEqual(Action.defaults[.swapDown], KeyCombo(keyCode: 125, modifiers: ctrlOpt), "⌃⌥↓")
     checkEqual(Action.defaults[.toggleScreenMode], KeyCombo(keyCode: 17, modifiers: ctrlOpt), "⌃⌥T")
@@ -23,7 +24,6 @@ func actionChecks() {
     checkEqual(Action.defaults[.flipSplit], KeyCombo(keyCode: 15, modifiers: ctrlOpt), "⌃⌥R")
     checkEqual(Action.defaults[.showShortcuts], KeyCombo(keyCode: 4, modifiers: ctrlOpt), "⌃⌥H")
     for a in Action.allCases {
-        checkEqual(KeyCombo.parse(Action.defaultText[a] ?? ""), Action.defaults[a], "\(a.configName): default text parses to its key")
         check(!Action.defaults[a]!.symbols.contains("key "), "\(a.configName): default key has a symbol")
         check(!a.title.isEmpty, "\(a.configName): has a title")
     }

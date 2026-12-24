@@ -19,7 +19,7 @@ struct DragState {
 }
 
 extension Manager {
-    /// From the tracker: a managed window moved or resized. Our own frame changes are ignored for a second.
+    /// From the tracker: a managed window moved or resized. Our own frame changes are ignored for 0.5 s.
     func windowChanged(_ id: CGWindowID, resized: Bool) {
         guard running, let source = keyOf[id] else { return }
         if var d = drag {
@@ -133,24 +133,22 @@ extension Manager {
     /// nothing changes, and the caller sends it back.
     private func drop(_ id: CGWindowID, from source: SpaceKey, to key: SpaceKey, area: CGRect, _ t: DropTarget) -> Bool {
         var moving: [CGWindowID] = [id]   // the windows changing display
-        if key != source, case .swap(let other) = t, let sourceArea = screen(source.display)?.usable {
+        if key != source, case .swap(let other) = t {
             // Across screens the two windows trade places: each takes the other's spot in the other's tree.
-            guard var from = trees[source], var to = trees[key], to.windows.contains(other),
-                  from.insert(other, splitting: id, side: nil, area: sourceArea),
-                  to.insert(id, splitting: other, side: nil, area: area) else {
-                Log.info("drop \(id) on \(key): \(t), no room or target gone")
+            guard var from = trees[source], var to = trees[key], to.windows.contains(other) else {
+                Log.info("drop \(id) on \(key): \(t), target gone")
                 return false
             }
             Log.info("drop \(id) on \(key): \(t)")
-            from.remove(id)
-            to.remove(other)
+            from.swap(id, other)
+            to.swap(other, id)
             trees[source] = from
             trees[key] = to
             keyOf[other] = source
             moving.append(other)
         } else {
             var to = trees[key] ?? LayoutTree()
-            guard apply(t, to: &to, dragged: id, area: area) else {
+            guard apply(t, to: &to, dragged: id, area: area, gap: gap) else {
                 Log.info("drop \(id) on \(key): \(t), no room or target gone")
                 return false
             }

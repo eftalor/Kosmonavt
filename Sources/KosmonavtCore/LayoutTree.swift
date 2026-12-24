@@ -32,20 +32,30 @@ public struct LayoutTree: Sendable, Equatable {
     public var isEmpty: Bool { root == nil }
 
     /// Splits `target` (or, when it's missing, the largest tile) to add `w`. False, and the tree unchanged, when
-    /// there's no tile to split: the area can't fit the tiles it has (`frames` is empty).
+    /// there's no room: the area can't fit the tiles it has, or wouldn't after the split (`frames` is empty).
     @discardableResult
-    public mutating func insert(_ w: WindowKey, splitting target: WindowKey?, side: Side?, area: CGRect) -> Bool {
-        guard root != nil else { root = .leaf(w); return true }
+    public mutating func insert(_ w: WindowKey, splitting target: WindowKey?, side: Side?, area: CGRect, gap: CGFloat = 0) -> Bool {
+        guard let r = root else { root = .leaf(w); return true }
         let all = frames(in: area, gap: 0)
         guard let t = target.flatMap({ all[$0] != nil ? $0 : nil }) ?? largest(in: area), let f = all[t] else { return false }
         let s = side ?? (f.width >= f.height ? .right : .bottom)
-        root = Self.replace(root!, leaf: t, with: Self.pair(.leaf(w), .leaf(t), newSide: s))
-        return true
+        return setRoot(Self.replace(r, leaf: t, with: Self.pair(.leaf(w), .leaf(t), newSide: s)), ifFits: area, gap: gap)
     }
 
-    public mutating func insertAtScreenEdge(_ w: WindowKey, side: Side) {
-        guard let r = root else { root = .leaf(w); return }
-        root = Self.pair(.leaf(w), r, newSide: side)
+    /// Gives `w` that whole side of the area. False, and the tree unchanged, when the tiles wouldn't fit.
+    @discardableResult
+    public mutating func insertAtScreenEdge(_ w: WindowKey, side: Side, area: CGRect, gap: CGFloat = 0) -> Bool {
+        guard let r = root else { root = .leaf(w); return true }
+        return setRoot(Self.pair(.leaf(w), r, newSide: side), ifFits: area, gap: gap)
+    }
+
+    /// Takes `new` only if every tile gets a usable frame.
+    private mutating func setRoot(_ new: Node, ifFits area: CGRect, gap: CGFloat) -> Bool {
+        var copy = self
+        copy.root = new
+        guard !copy.frames(in: area, gap: gap).isEmpty else { return false }
+        self = copy
+        return true
     }
 
     public mutating func remove(_ w: WindowKey) {
@@ -63,6 +73,7 @@ public struct LayoutTree: Sendable, Equatable {
         if let r = root { root = rm(r) }
     }
 
+    /// The two trade tiles. When only one is in the tree, the other takes its tile.
     public mutating func swap(_ a: WindowKey, _ b: WindowKey) {
         func sw(_ n: Node) -> Node {
             switch n {
@@ -101,19 +112,25 @@ public struct LayoutTree: Sendable, Equatable {
     /// Moves the nearest ancestor divider on each edge of `w` that changed.
     public mutating func resize(_ w: WindowKey, to newFrame: CGRect, area: CGRect, gap: CGFloat) {
         guard let old = frames(in: area, gap: gap)[w], let chain = ancestors(of: w, area: area, gap: gap) else { return }
-        func move(horizontal: Bool, wInFirst: Bool, edge: CGFloat) {
-            guard let a = chain.last(where: { $0.horizontal == horizontal && $0.wInFirst == wInFirst }) else { return }
-            let start = horizontal ? a.rect.minX : a.rect.minY
-            let span = (horizontal ? a.rect.width : a.rect.height) - gap
-            guard span > 0 else { return }
-            let firstSize = wInFirst ? edge - start : edge - gap - start
+        let edges: [(horizontal: Bool, wInFirst: Bool, from: CGFloat, to: CGFloat)] = [
+            (true, true, old.maxX, newFrame.maxX), (true, false, old.minX, newFrame.minX),
+            (false, true, old.maxY, newFrame.maxY), (false, false, old.minY, newFrame.minY)]
+        var moves: [(depth: Int, edge: CGFloat)] = []
+        for e in edges where abs(e.to - e.from) > 0.5 {
+            if let depth = chain.lastIndex(where: { $0.horizontal == e.horizontal && $0.wInFirst == e.wInFirst }) {
+                moves.append((depth, e.to))
+            }
+        }
+        // Outermost first, reading the rects again each time: moving a divider changes the splits inside it.
+        for m in moves.sorted(by: { $0.depth < $1.depth }) {
+            guard let a = ancestors(of: w, area: area, gap: gap)?[m.depth] else { return }
+            let start = a.horizontal ? a.rect.minX : a.rect.minY
+            let span = (a.horizontal ? a.rect.width : a.rect.height) - gap
+            guard span > 0 else { continue }
+            let firstSize = a.wInFirst ? m.edge - start : m.edge - gap - start
             let ratio = min(Self.maxRatio, max(Self.minRatio, firstSize / span))
             root = Self.setRatio(root!, path: a.path, ratio)
         }
-        if abs(newFrame.maxX - old.maxX) > 0.5 { move(horizontal: true, wInFirst: true, edge: newFrame.maxX) }
-        if abs(newFrame.minX - old.minX) > 0.5 { move(horizontal: true, wInFirst: false, edge: newFrame.minX) }
-        if abs(newFrame.maxY - old.maxY) > 0.5 { move(horizontal: false, wInFirst: true, edge: newFrame.maxY) }
-        if abs(newFrame.minY - old.minY) > 0.5 { move(horizontal: false, wInFirst: false, edge: newFrame.minY) }
     }
 
     /// A window that keeps a size bigger than its tile (an app's minimum size): its tile grows to that size,

@@ -8,4 +8,10 @@ public enum Geometry {
         let y = max(area.minY, min(r.minY, area.maxY - r.height))
         return CGRect(x: x, y: y, width: r.width, height: r.height)
     }
+
+    /// `size` in the middle of `area`, made smaller if need be to stay `margin` away from its edges.
+    public static func centred(_ size: CGSize, in area: CGRect, margin: CGFloat) -> CGRect {
+        let w = min(size.width, area.width - 2 * margin), h = min(size.height, area.height - 2 * margin)
+        return CGRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h).integral
+    }
 }

@@ -71,6 +71,64 @@ func noRoomChecks() {
     check(apply(.fill, to: &alone, dragged: 1, area: tiny), "fill an empty tree: always fits")
 }
 
+/// There's a tile to split, but the halves would be slivers: refused, or `frames` is empty and the Space stops tiling.
+func narrowSplitChecks() {
+    let narrow = CGRect(x: 0, y: 0, width: 100, height: 60)
+    var two = LayoutTree()
+    check(two.insert(1, splitting: nil, side: nil, area: narrow), "narrow: first window")
+    check(two.insert(2, splitting: nil, side: nil, area: narrow), "narrow: two halves of 50 fit")
+    var t = two
+    check(!t.insert(3, splitting: 1, side: .right, area: narrow), "narrow: splitting a 50 pt tile is refused")
+    checkEqual(t, two, "narrow: a refused split leaves the tree unchanged")
+    var edge = two
+    check(!apply(.screenEdge(.left), to: &edge, dragged: 3, area: narrow), "narrow: a screen side that leaves slivers is refused")
+    checkEqual(edge, two, "narrow: a refused screen side leaves the tree unchanged")
+    var own = two
+    check(apply(.screenEdge(.right), to: &own, dragged: 1, area: narrow), "narrow: its own window to a side still fits")
+    checkEqual(own.windows, [2, 1], "narrow: its own window moved to the right side")
+
+    // Room is judged with the gap the frames are applied with: 100 wide halves into 50s, but into 38s with a gap of 8.
+    var gapped = LayoutTree()
+    gapped.insert(1, splitting: nil, side: nil, area: narrow, gap: 8)
+    check(!gapped.insert(2, splitting: nil, side: .right, area: narrow, gap: 8), "narrow: the gap counts")
+    check(!gapped.insertAtScreenEdge(2, side: .left, area: narrow, gap: 8), "narrow: the gap counts at a screen side")
+}
+
+/// A floating window put in the middle of its screen.
+func centredChecks() {
+    let usable = CGRect(x: 100, y: 50, width: 1000, height: 600)
+    checkEqual(Geometry.centred(CGSize(width: 400, height: 300), in: usable, margin: 8),
+               CGRect(x: 400, y: 200, width: 400, height: 300), "centred: keeps its size")
+    checkEqual(Geometry.centred(CGSize(width: 3000, height: 3000), in: usable, margin: 0), usable, "centred: too big, no margin")
+    checkEqual(Geometry.centred(CGSize(width: 3000, height: 3000), in: usable, margin: 8),
+               CGRect(x: 108, y: 58, width: 984, height: 584), "centred: too big, inside the margin")
+}
+
+/// A resize that moves two dividers of the same axis: both edges land where asked, whichever divider is the outer one.
+func twoEdgeResizeChecks() {
+    let area = CGRect(x: 0, y: 0, width: 1000, height: 1000)
+    for (first, second) in [(Side.right, Side.bottom), (.bottom, .right)] {
+        let wide = first == .right
+        func r(_ start: CGFloat, _ length: CGFloat) -> CGRect {
+            wide ? CGRect(x: start, y: 0, width: length, height: 1000) : CGRect(x: 0, y: start, width: 1000, height: length)
+        }
+        var leftOuter = LayoutTree()                                   // 1 | (2 | 3): 2's near divider is the outer one
+        leftOuter.insert(1, splitting: nil, side: nil, area: area)
+        leftOuter.insert(2, splitting: 1, side: first, area: area)
+        leftOuter.insert(3, splitting: 2, side: first, area: area)
+        leftOuter.resize(2, to: r(400, 300), area: area, gap: 0)
+        checkEqual(leftOuter.frames(in: area, gap: 0), [1: r(0, 400), 2: r(400, 300), 3: r(700, 300)],
+                   "two edges, \(second == .bottom ? "side by side" : "stacked"): outer divider first")
+        var rightOuter = LayoutTree()                                  // (1 | 2) | 3: 2's far divider is the outer one
+        rightOuter.insert(1, splitting: nil, side: nil, area: area)
+        rightOuter.insert(3, splitting: 1, side: first, area: area)
+        rightOuter.insert(2, splitting: 1, side: first, area: area)
+        rightOuter.resize(2, to: r(300, 300), area: area, gap: 0)
+        checkEqual(rightOuter.frames(in: area, gap: 0), [1: r(0, 300), 2: r(300, 300), 3: r(600, 400)],
+                   "two edges, \(second == .bottom ? "side by side" : "stacked"): outer divider last")
+    }
+}
+
 func zoomChecks() {
     let area = CGRect(x: 0, y: 0, width: 1000, height: 800)
     var tree = LayoutTree()

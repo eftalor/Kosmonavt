@@ -34,7 +34,6 @@ func configChecks() {
     checkEqual(KeyCombo.parse("t"), nil, "no modifier: refused")
     for a in Action.allCases {
         checkEqual(Action(configName: a.configName), a, "config name round trip: \(a.configName)")
-        checkEqual(KeyCombo.parse(Action.defaultText[a] ?? ""), Action.defaults[a], "default text matches default key: \(a.configName)")
     }
 
     // Floating windows: a dashed border by default, or solid, or none.

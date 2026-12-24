@@ -70,8 +70,8 @@ final class AppWatcher: @unchecked Sendable {
             guard lastTry else { return nil }
             Log.error("app \(pid): no window-created notifications; its new windows are found later")
         }
+        guard register(obs, appElement, kAXFocusedWindowChangedNotification) || lastTry else { return nil }
         observer = obs
-        AXObserverAddNotification(obs, appElement, kAXFocusedWindowChangedNotification as CFString, me)
         // Common modes: events also arrive while a menu is open (Kosmonavt's own), not only once it closes.
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
         return AXWindow.all(ofApp: pid).compactMap { w in
@@ -113,14 +113,34 @@ final class AppWatcher: @unchecked Sendable {
         }
     }
 
+    /// Known only once every notification is registered: a busy app can refuse, and the next snapshot (or switch to
+    /// the app) then tries again. Stops at the first refusal, since each one can take the full 0.5 s timeout.
     private func watch(_ w: AXWindow) {
         guard let obs = observer, !known.contains(where: { $0.id == w.id }) else { return }
-        known.append(w)
-        let me = Unmanaged.passUnretained(self).toOpaque()
         for n in [kAXUIElementDestroyedNotification, kAXWindowMovedNotification, kAXWindowResizedNotification,
                   kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification] {
-            AXObserverAddNotification(obs, w.element, n as CFString, me)
+            guard register(obs, w.element, n) else { return }
         }
+        known.append(w)
+    }
+
+    /// False when it's worth trying again. Registered by an earlier try, or never supported by this element: done.
+    private func register(_ obs: AXObserver, _ el: AXUIElement, _ name: String) -> Bool {
+        let result = AXObserverAddNotification(obs, el, name as CFString, Unmanaged.passUnretained(self).toOpaque())
+        switch result {
+        case .success, .notificationAlreadyRegistered, .notificationUnsupported: return true
+        case .invalidUIElement: return false   // closed meanwhile (helper windows come and go): not worth a log line
+        default:
+            Log.error("app \(pid): \(name) not registered (error \(result.rawValue))")
+            return false
+        }
+    }
+
+    /// Reports the app's focused window (on `queue`). A stopped watcher says nothing: its nil would take the border
+    /// away from the window its successor reported.
+    func reportFocus() {
+        guard !stopped else { return }
+        send(.focused(focusedWindow()?.id, pid))
     }
 
     private func lookup(_ el: AXUIElement) -> AXWindow? { known.first { CFEqual($0.element, el) } }
@@ -177,7 +197,7 @@ final class WindowTracker {
     /// Asks app `pid` for its focused window and reports it as a `.focused` event.
     func askFocus(_ pid: pid_t) {
         guard let w = watchers[pid] else { onEvent(.focused(nil, pid)); return }   // e.g. Kosmonavt itself
-        w.queue.async { w.send(.focused(w.focusedWindow()?.id, pid)) }
+        w.queue.async { w.reportFocus() }
     }
 
     func appWatcher(_ pid: pid_t) -> AppWatcher? { watchers[pid] }
@@ -202,11 +222,15 @@ final class WindowTracker {
             }
         })
         // Switching apps sends no focused-window change: ask the newly active app for its focused window.
+        // One that became a regular app after its launch isn't watched yet: start now.
         observers.append(center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil,
                                             queue: .main) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            let pid = app.processIdentifier
-            MainActor.assumeIsolated { self?.askFocus(pid) }
+            let pid = app.processIdentifier, bundle = app.bundleIdentifier, regular = app.activationPolicy == .regular
+            MainActor.assumeIsolated {
+                if regular { self?.add(pid: pid, bundleID: bundle) }
+                self?.askFocus(pid)
+            }
         })
         for (name, hidden) in [(NSWorkspace.didHideApplicationNotification, true),
                                (NSWorkspace.didUnhideApplicationNotification, false)] {
@@ -274,9 +298,10 @@ final class WindowTracker {
         watchers = [:]
     }
 
-    /// A newly launched app: its windows arrive as `.created` (some apps need a moment before AX answers).
+    /// A newly launched (or newly regular) app: its windows arrive as `.created` (some apps need a moment before AX
+    /// answers).
     private func add(pid: pid_t, bundleID: String?) {
-        guard watchers[pid] == nil else { return }
+        guard watchers[pid] == nil, pid != getpid() else { return }
         let w = makeWatcher(pid: pid, bundleID: bundleID)
         begin(w, pid: pid, attempt: 0)
     }
@@ -292,7 +317,7 @@ final class WindowTracker {
             }
             for (win, info, b) in found { w.send(.created(win, info, b)) }
             // Its windows arrive back to front; then the one it really has focused.
-            w.send(.focused(w.focusedWindow()?.id, pid))
+            w.reportFocus()
         }
     }
 

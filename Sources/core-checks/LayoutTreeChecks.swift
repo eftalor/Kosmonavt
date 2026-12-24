@@ -27,7 +27,7 @@ func layoutTreeChecks() {
     checkEqual(left.windows, [2, 1], "explicit side left: tree order")
 
     var edge = tree([1, 2])
-    edge.insertAtScreenEdge(3, side: .left)
+    edge.insertAtScreenEdge(3, side: .left, area: area)
     let ef = edge.frames(in: area, gap: 0)
     checkEqual(ef[3], r(0, 0, 500, 600), "screen edge takes whole side")
     checkEqual(ef[1], r(500, 0, 250, 600), "screen edge: 1 shares right half")
@@ -46,6 +46,10 @@ func layoutTreeChecks() {
     var sw = tree([1, 2])
     sw.swap(1, 2)
     checkEqual(sw.frames(in: area, gap: 0), [2: r(0, 0, 500, 600), 1: r(500, 0, 500, 600)], "swap exchanges frames")
+    var across = tree([1, 2, 3])
+    across.swap(3, 9)
+    checkEqual(across.frames(in: area, gap: 0), [1: r(0, 0, 500, 600), 2: r(500, 0, 500, 300), 9: r(500, 300, 500, 300)],
+               "swap with a window of another screen: it takes the tile")
 
     checkEqual(tree([1]).frames(in: area, gap: 8), [1: r(8, 8, 984, 584)], "gap 8: one")
     checkEqual(tree([1, 2]).frames(in: area, gap: 8), [1: r(8, 8, 488, 584), 2: r(504, 8, 488, 584)], "gap 8: two")

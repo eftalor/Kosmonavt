@@ -31,7 +31,8 @@ cat > $APP/Contents/Info.plist <<PLIST
   <key>NSHumanReadableCopyright</key><string>An opinionated window manager for macOS Spaces.</string>
 </dict></plist>
 PLIST
-codesign --force -s "Kosmonavt Dev" $APP
+# Hardened runtime: no DYLD_INSERT_LIBRARIES, so nothing else can run code under Kosmonavt's Accessibility permission.
+codesign --force --options runtime -s "Kosmonavt Dev" $APP
 if [[ "${1:-}" == "--install" ]]; then
   pkill -x Kosmonavt || true
   rm -rf /Applications/$APP && cp -R $APP /Applications/

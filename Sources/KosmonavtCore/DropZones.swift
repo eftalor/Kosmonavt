@@ -35,16 +35,16 @@ private func distance(_ p: CGPoint, _ r: CGRect) -> CGFloat {
 public func previewFrame(for t: DropTarget, tree: LayoutTree, dragged: WindowKey, area: CGRect, gap: CGFloat) -> CGRect? {
     if t == .free { return nil }
     var copy = tree
-    apply(t, to: &copy, dragged: dragged, area: area)
+    apply(t, to: &copy, dragged: dragged, area: area, gap: gap)
     return copy.frames(in: area, gap: gap)[dragged]
 }
 
 /// Puts the dragged window where the target says. A window from another tree is simply added; for `.swap` it
 /// then splits the target (a swap across screens is the caller's: it knows both trees). False, and the tree
-/// unchanged, when the dragged window can't be added (no tile to split: see `LayoutTree.insert`) or the target
+/// unchanged, when the dragged window can't be added (no room: see `LayoutTree.insert`) or the target
 /// window is no longer in the tree (it closed just before the release).
 @discardableResult
-public func apply(_ t: DropTarget, to tree: inout LayoutTree, dragged: WindowKey, area: CGRect) -> Bool {
+public func apply(_ t: DropTarget, to tree: inout LayoutTree, dragged: WindowKey, area: CGRect, gap: CGFloat = 0) -> Bool {
     switch t {
     case .swap(let other), .split(let other, _): guard tree.windows.contains(other) else { return false }
     case .screenEdge, .fill, .free, .stay: break
@@ -53,18 +53,18 @@ public func apply(_ t: DropTarget, to tree: inout LayoutTree, dragged: WindowKey
     let mine = copy.windows.contains(dragged)
     var ok = true
     switch t {
-    case .stay: if !mine { ok = copy.insert(dragged, splitting: nil, side: nil, area: area) }
+    case .stay: if !mine { ok = copy.insert(dragged, splitting: nil, side: nil, area: area, gap: gap) }
     case .swap(let other):
-        if mine { copy.swap(dragged, other) } else { ok = copy.insert(dragged, splitting: other, side: nil, area: area) }
+        if mine { copy.swap(dragged, other) } else { ok = copy.insert(dragged, splitting: other, side: nil, area: area, gap: gap) }
     case .split(let other, let side):
         copy.remove(dragged)
-        ok = copy.insert(dragged, splitting: other, side: side, area: area)
+        ok = copy.insert(dragged, splitting: other, side: side, area: area, gap: gap)
     case .screenEdge(let side):
         copy.remove(dragged)
-        copy.insertAtScreenEdge(dragged, side: side)
+        ok = copy.insertAtScreenEdge(dragged, side: side, area: area, gap: gap)
     case .fill:
         copy.remove(dragged)
-        ok = copy.insert(dragged, splitting: nil, side: nil, area: area)
+        ok = copy.insert(dragged, splitting: nil, side: nil, area: area, gap: gap)
     case .free:
         copy.remove(dragged)
     }

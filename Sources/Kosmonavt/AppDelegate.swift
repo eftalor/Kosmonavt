@@ -94,10 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func toggleBorderFromMenu() {
-        manager.borderStyle.enabled.toggle()
-        configFile.writeBorder(manager.borderStyle.enabled)
-    }
+    @objc private func toggleBorderFromMenu() { manager.perform(.toggleBorder) }
     @objc private func toggleScreenModeFromMenu(_ sender: NSMenuItem) {
         guard let uuid = sender.representedObject as? String else { return }
         manager.setScreenMode(manager.isFree(uuid) ? .tile : .free, for: uuid)

@@ -25,10 +25,10 @@ final class Manager {
     var trees: [SpaceKey: LayoutTree] = [:]
     var windows: [CGWindowID: AXWindow] = [:]       // managed windows
     var keyOf: [CGWindowID: SpaceKey] = [:]
-    var fixedSize: Set<CGWindowID> = []
+    var fixedSize: Set<CGWindowID> = []             // refused their tile's size; not re-applied
     /// Tiles grown once for a window bigger than its tile (since the tree last changed): if it still doesn't fit,
     /// it's marked fixed size, so neighbours with minimums of their own can't make the layout bounce.
-    var roomMade: Set<CGWindowID> = []              // refused their tile's size; not re-applied
+    var roomMade: Set<CGWindowID> = []
     private var needsApply: Set<SpaceKey> = []               // changed while hidden; applied when shown
     private var focused: CGWindowID?
     /// The frontmost app's focused window, tiled or floating: the one the border follows.
@@ -88,8 +88,6 @@ final class Manager {
             MainActor.assumeIsolated { self?.update() }
         }
     }
-
-    func isManaged(_ id: CGWindowID) -> Bool { windows[id] != nil }
 
     /// Starts or stops managing to match pause, permission and the Spaces setting.
     func update() {
@@ -272,8 +270,8 @@ final class Manager {
     private func forgetGoneWindows() {
         let ids = Set(floatNoted.keys).union(originalFrame.keys).union(userFloated)
         guard !ids.isEmpty else { return }
-        let alive = Private.existingWindows(Array(ids))
-        guard !alive.isEmpty else { return }   // a failed read looks the same: keep everything rather than forget
+        // None at all is as suspect as a failed read: keep everything rather than forget.
+        guard let alive = Private.existingWindows(Array(ids)), !alive.isEmpty else { return }
         let before = ids.count
         floatNoted = floatNoted.filter { alive.contains($0.key) }
         originalFrame = originalFrame.filter { alive.contains($0.key) }
@@ -314,7 +312,7 @@ final class Manager {
     private func place(_ w: AXWindow, _ info: WindowInfo, in key: SpaceKey, target: CGWindowID?) -> Bool {
         guard let screen = screen(key.display) else { return false }
         var tree = trees[key] ?? LayoutTree()
-        guard tree.insert(w.id, splitting: target, side: nil, area: screen.usable) else {
+        guard tree.insert(w.id, splitting: target, side: nil, area: screen.usable, gap: gap) else {
             noteFloat(w.id, "no room on its screen")
             return false
         }
@@ -366,13 +364,23 @@ final class Manager {
             // A gone screen, or a Space that left its screen (moved by a replug, or removed): its windows
             // are adopted again wherever they are now.
             Log.info("screen or Space gone: dropping \(key)")
-            cancelRetiles([key])
-            needsApply.remove(key)
-            zoomed[key] = nil
-            for id in trees[key]?.windows ?? [] { windows[id] = nil; keyOf[id] = nil; fixedSize.remove(id) }
-            trees[key] = nil
+            dropTree(key)
         }
         tracker.snapshot { [weak self] all in self?.reconcile(with: all, retileAll: screensChanged) }
+    }
+
+    /// Forgets a Space's layout and stops its queued retile. Its windows stay where they are, no longer managed.
+    private func dropTree(_ key: SpaceKey) {
+        cancelRetiles([key])
+        needsApply.remove(key)
+        zoomed[key] = nil
+        for id in trees[key]?.windows ?? [] {
+            windows[id] = nil
+            keyOf[id] = nil
+            fixedSize.remove(id)
+            if focused == id { focused = nil }
+        }
+        trees[key] = nil
     }
 
     private func reconcile(with all: [(AXWindow, WindowInfo, String?)], retileAll: Bool) {
@@ -383,11 +391,12 @@ final class Manager {
         // One window server read for all of them; the Spaces are read only for the ones that still exist (a read of
         // several windows' Spaces gives their union, so that one can't be shared).
         let existing = Private.existingWindows(showing.flatMap { trees[$0]?.windows ?? [] })
+        if existing == nil { Log.error("spaces: couldn't read which windows exist, none dropped as closed") }
         for key in showing {
             for id in trees[key]?.windows ?? [] where !inFlight.contains(id) {
                 // Gone (closed without our hearing), or moved to another Space. An empty Space list alone
                 // isn't enough: a window being created or leaving full screen has none for a moment.
-                if existing.contains(id) {
+                if existing?.contains(id) ?? true {
                     let spaces = Private.spaces(ofWindow: id)
                     guard !spaces.isEmpty && !spaces.contains(key.space) else { continue }
                 }
@@ -419,9 +428,7 @@ final class Manager {
         if action == .toggleBorder { toggleBorder(); return }   // works while paused too, like the menu item
         guard running else {
             Log.info("\(action.rawValue): not managing")
-            if action == .toggleScreenMode, let s = Screens.current().first(where: { $0.frame.contains(Self.pointerAX()) }) {
-                OverlayWindow.flash("Paused", on: s.frame)
-            }
+            if action == .toggleScreenMode, let s = Self.pointerScreen() { OverlayWindow.flash("Paused", on: s.frame) }
             return
         }
         switch action {
@@ -544,10 +551,7 @@ final class Manager {
             // A floating window keeps its size, centred on the new screen; a tiled one going to a Free screen gets
             // back its size from before it was first tiled.
             let own = wasTiled ? (originalFrame[w.id]?.size ?? info.frame.size) : info.frame.size
-            let size = CGSize(width: min(own.width, screen.usable.width),
-                              height: min(own.height, screen.usable.height))
-            let frame = CGRect(x: screen.usable.midX - size.width / 2, y: screen.usable.midY - size.height / 2,
-                               width: size.width, height: size.height).integral
+            let frame = Geometry.centred(own, in: screen.usable, margin: 0)
             watcher.queue.async { w.setFrame(frame) }
             Log.info("\(action.rawValue) \(w.id) → \(uuid.prefix(8)) (floating)")
         }
@@ -585,10 +589,7 @@ final class Manager {
                 self.remove(w.id)
                 guard let screen = self.screen(key.display), let watcher = self.tracker.appWatcher(w.app) else { return }
                 let own = self.originalFrame[w.id]?.size ?? info.frame.size
-                let size = CGSize(width: min(own.width, screen.usable.width - 2 * self.gap),
-                                  height: min(own.height, screen.usable.height - 2 * self.gap))
-                let frame = CGRect(x: screen.usable.midX - size.width / 2, y: screen.usable.midY - size.height / 2,
-                                   width: size.width, height: size.height).integral
+                let frame = Geometry.centred(own, in: screen.usable, margin: self.gap)
                 watcher.queue.async { w.setFrame(frame) }
                 self.noteFloat(w.id, "floated by hand")
             } else {
@@ -690,13 +691,7 @@ final class Manager {
 
     private func applyScreenModes() {
         guard running else { return }
-        for key in trees.keys where isFree(key.display) {
-            cancelRetiles([key])
-            for id in trees[key]?.windows ?? [] { windows[id] = nil; keyOf[id] = nil; fixedSize.remove(id); if focused == id { focused = nil } }
-            trees[key] = nil
-            needsApply.remove(key)
-            zoomed[key] = nil
-        }
+        for key in trees.keys where isFree(key.display) { dropTree(key) }
         updateBorder()
         spaceChanged(screensChanged: false)   // a screen back to Tile adopts its windows
     }
@@ -885,9 +880,7 @@ final class Manager {
     private func toggleBorder() {
         borderStyle.enabled.toggle()
         onBorderToggled?(borderStyle.enabled)
-        if let s = Screens.current().first(where: { $0.frame.contains(Self.pointerAX()) }) {
-            OverlayWindow.flash(borderStyle.enabled ? "Border on" : "Border off", on: s.frame)
-        }
+        if let s = Self.pointerScreen() { OverlayWindow.flash(borderStyle.enabled ? "Border on" : "Border off", on: s.frame) }
     }
 
     /// Shows the border around the focused window, or hides it: off, paused, dragging, no window focused, or that
