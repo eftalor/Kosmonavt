@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.3
 
 Fixes from three review rounds after 0.8.2. No new features, no config changes.
 
@@ -15,20 +15,19 @@ Fixes from three review rounds after 0.8.2. No new features, no config changes.
 - Resizing a window by two opposite edges at once puts both edges where you left them.
 - Swapping windows across screens always works when both are tiled: each takes the other's tile, and the drop preview shows
   that whole tile.
-- A quick throw whose move event waited behind other work for that app is treated as a drag, so the window goes back to
-  its tile instead of staying where it landed.
+- A window thrown by its title bar in a quick flick goes back to its tile instead of staying where it landed.
+- In an app with macOS tabs, the tab you switch to takes over the tile, instead of the hidden tab keeping an empty one.
 - When macOS can't say which windows exist, none are dropped from the layout as closed.
 - Pausing and resuming no longer lets an old report take the focus border away.
 
 ### Known issue
 
-- In an app with macOS tabs, a tab that's behind another may keep an empty tile. Not confirmed yet: the log now has `tabs?`
-  lines to settle it (BUGS.md, item 38).
+- ⌘-clicking a tab in a background window switches it without telling Kosmonavt, which catches up at that app's next focus
+  change.
 
 ### Internal
 
 - The app is signed with the hardened runtime, so nothing can load code into Kosmonavt and use its Accessibility permission.
-- The log says when a window stays off its tile after a move that wasn't taken for a drag (`off its tile`).
 
 ## 0.8.2
 
