@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.4
+
+One fix. No new features, no config changes.
+
+### Fixes
+
+- Dragging a window to another screen works when macOS changes the window's size on the way (a tall window moved to a
+  lower screen). Before, that counted as a resize, and the window went back to its old screen.
+
 ## 0.8.3
 
 Fixes from three review rounds after 0.8.2. No new features, no config changes.
