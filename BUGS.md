@@ -1,139 +1,139 @@
-# BUGS — רשימת עבודה
+# BUGS: work list
 
-מקור: סקירת קוד של אביחי (סוקר Swift בכיר), 2026-12-20.
-סדר העבודה: חמשת הראשונים (TOP5) קודם, תיקון אחד לכל commit, `swift run core-checks` ו-`scripts/b.sh` (אפס אזהרות) אחרי כל תיקון.
-בלי שינוי התנהגות מעבר לתיקון עצמו. סימון: `[x]` + hash של ה-commit כשהפריט סגור.
+Source: a code review by Avihai (senior Swift reviewer), 2026-12-20.
+Order of work: the first five (TOP5) first, one fix per commit, `swift run core-checks` and `scripts/b.sh` (zero warnings) after every fix.
+No behaviour change beyond the fix itself. Marking: `[x]` + the commit's hash when an item is closed.
 
-## TOP5 (קודם כול)
+## TOP5 (first of all)
 
-1. ניסיון חוזר ל-watcher של אפליקציות שכבר רצות בהפעלה (פריט 1).
-2. ביטול ו-generation ל-retile (פריט 2).
-3. `LayoutTree.insert` מחזירה `Bool` + בדיקת אינווריאנט (פריט 4).
-4. פחות קריאות IPC (פריטים 22, 25–29).
-5. הוצאת ליבת `TilingState` ל-`KosmonavtCore` + fuzz (פריט 30).
+1. Retry the watcher of apps already running at launch (item 1).
+2. Cancellation and a generation for retile (item 2).
+3. `LayoutTree.insert` returns `Bool` + an invariant check (item 4).
+4. Fewer IPC calls (items 22, 25–29).
+5. Move the `TilingState` core out to `KosmonavtCore` + fuzz (item 30).
 
-## קריטי
+## Critical
 
-- [x] `5a587e5` **1. אפליקציה שכבר רצה בהפעלה עלולה לא לקבל AX observer לעולם.**
-  `AppWatcher.start()` מחזירה `tryStart() ?? []` (`WindowTracker.swift:54`), ו-`WindowTracker.start()` לא מנסה שוב (`:217`).
-  ה-observer נשאר nil, `watch()` (`:111`) יוצאת מיד, ואף אירוע לא מגיע. המסלול של אפליקציה שהופעלה אחר כך (`begin`, `:256`) כן מנסה שוב, וההפעלה הראשונית לא.
-  תיקון: כשנכשל, לקרוא ל-`begin(w, pid:, attempt: 0)`; למחוק את `start()` שבולעת את ה-nil.
-- [x] `7993ae0` **2. ל-retile אין ביטול ואין generation** (`Manager.swift:644-681`).
-  הבלוק ישן עד 0.6 שנ' לכל חלון שמסרב (`:662-666`), תור עבודה מצטבר מחיל מסגרות ישנות, ו-`refusedTiles` (`:686`) רץ אחרי שהעץ כבר השתנה. טיפול ה-AX רץ על אותו תור (`WindowTracker.swift:156`).
-  תיקון: `CancelFlag` לכל `SpaceKey` (`Mutex`), מונה generation, שמירה על `refusedTiles`, וניסיונות חוזרים דרך `queue.asyncAfter` עם קריאה חוזרת של המסגרת במקום `usleep`.
-- [x] `a47f33e` **3. `moveFocused` עושה `usleep` עד 3.8 שנ' על תור האפליקציה ביציאה ממסך מלא** (`Manager.swift:434-435`).
+- [x] `5a587e5` **1. An app already running at launch may never get an AX observer.**
+  `AppWatcher.start()` returns `tryStart() ?? []` (`WindowTracker.swift:54`), and `WindowTracker.start()` doesn't try again (`:217`).
+  The observer stays nil, `watch()` (`:111`) returns at once, and no event ever arrives. The path of an app launched later (`begin`, `:256`) does try again; the initial start doesn't.
+  Fix: on failure, call `begin(w, pid:, attempt: 0)`; delete the `start()` that swallows the nil.
+- [x] `7993ae0` **2. retile has no cancellation and no generation** (`Manager.swift:644-681`).
+  The block sleeps up to 0.6 s for each window that refuses (`:662-666`), a work queue that piles up applies old frames, and `refusedTiles` (`:686`) runs after the tree has already changed. AX handling runs on the same queue (`WindowTracker.swift:156`).
+  Fix: a `CancelFlag` per `SpaceKey` (`Mutex`), a generation counter, a guard on `refusedTiles`, and retries through `queue.asyncAfter` that read the frame again, instead of `usleep`.
+- [x] `a47f33e` **3. `moveFocused` does a `usleep` of up to 3.8 s on the app's queue when leaving full screen** (`Manager.swift:434-435`).
 
-## בינוני
+## Medium
 
-- [x] `3b5db94` **4. `LayoutTree.insert` נכשלת בשקט** (`LayoutTree.swift:36-37`) כש-frames הוא `[:]`, ו-`Manager.place` (`:257-259`) רושמת את החלון בכל זאת: חלון מנוהל שלא נמצא בעץ.
-  אותו דבר ב-drag עם `.fill` (`DropZones.swift:56-58`, `DragController.swift:133`). retile עם frames ריק לא עושה כלום ולא כותב ללוג.
-  תיקון: `insert` מחזירה `Bool`, `place` בודקת אותה וקוראת ל-`noteFloat`, ו-`assertInvariants` ב-DEBUG.
-  _בוצע: `insert` ו-`apply` מחזירות `Bool` ולא משנות את העץ כשנכשלו. `place` מציפה את החלון ("no room on its screen"). drop שנכשל חוזר ל-tile, ו-`finishMove` מזיז את החלון כצף. retile בלי frames כותב ללוג. `assertInvariants` (DEBUG) רץ בתחילת כל retile. נוספו בדיקות ב-`noRoomChecks`._
-- [x] `7665290` **5. דליפה ב-`floatNoted`** (`Manager.swift:131`). `appTerminated` (`:136-138`) לא מנקה את `originalFrame`/`userFloated`/`floatNoted`.
-- [x] `fb9ea20` **6. `AppWatcher.handle` לא בודקת `stopped`** (`WindowTracker.swift:123`).
-- [x] `d217322` **7. `spaceChanged` כש-`Screens.current()` ריק** (`Manager.swift:295-297`) מוחקת את כל העצים. להוסיף guard.
-- [x] `50e0376` **8. החלפה בין מסכים שמה ב-`inFlight` רק מזהה אחד** (`DragController.swift:121-127,137`), כך ש-reconcile עלול לפנות את החלון השני.
-- [x] `a9ba272` **9. `currentKey` מחזירה `space:0`** (`Manager.swift:174`), והעץ הזה אף פעם לא מוחל.
+- [x] `3b5db94` **4. `LayoutTree.insert` fails silently** (`LayoutTree.swift:36-37`) when frames is `[:]`, and `Manager.place` (`:257-259`) records the window anyway: a managed window that isn't in the tree.
+  The same in a drag with `.fill` (`DropZones.swift:56-58`, `DragController.swift:133`). A retile with empty frames does nothing and doesn't write to the log.
+  Fix: `insert` returns `Bool`, `place` checks it and calls `noteFloat`, and `assertInvariants` in DEBUG.
+  _Done: `insert` and `apply` return `Bool` and leave the tree unchanged when they fail. `place` floats the window ("no room on its screen"). A failed drop goes back to its tile, and `finishMove` moves the window as a floating one. A retile without frames writes to the log. `assertInvariants` (DEBUG) runs at the start of every retile. Checks added in `noRoomChecks`._
+- [x] `7665290` **5. A leak in `floatNoted`** (`Manager.swift:131`). `appTerminated` (`:136-138`) doesn't clear `originalFrame`/`userFloated`/`floatNoted`.
+- [x] `fb9ea20` **6. `AppWatcher.handle` doesn't check `stopped`** (`WindowTracker.swift:123`).
+- [x] `d217322` **7. `spaceChanged` when `Screens.current()` is empty** (`Manager.swift:295-297`) deletes all the trees. Add a guard.
+- [x] `50e0376` **8. A swap between screens puts only one ID in `inFlight`** (`DragController.swift:121-127,137`), so reconcile may evict the other window.
+- [x] `a9ba272` **9. `currentKey` returns `space:0`** (`Manager.swift:174`), and that tree is never applied.
 
-## נמוך
+## Low
 
-- [x] `75f05dc` **10. `update()`** (`:81`) לא מאפסת את `roomMade`/`selfMoved`.
-- [x] `9c8389f` **11. הלוג מתגלגל רק בפתיחה** (`Log.swift:29-40`).
-- [x] `fedf996` **12. ההמרה ממיקום הסמן לקואורדינטות AX משוכפלת ב-4 מקומות.**
+- [x] `75f05dc` **10. `update()`** (`:81`) doesn't reset `roomMade`/`selfMoved`.
+- [x] `9c8389f` **11. The log is rotated only when opened** (`Log.swift:29-40`).
+- [x] `fedf996` **12. The conversion from the pointer's position to AX coordinates is duplicated in 4 places.**
 
-## מקביליות (לא נמצאו data races אמיתיים)
+## Concurrency (no real data races found)
 
-- [ ] **13. `AppWatcher` מסומן `@unchecked Sendable`** (`WindowTracker.swift:34`). להפוך ל-actor עם executor של `DispatchSerialQueue`.
-  _דולג: refactor בלי תיקון התנהגות. כל הקריאות ל-`queue.async` עוברות ל-`await`, וה-callback של AX (C, על ה-run loop הראשי) צריך גשר. יש פה החלטות עיצוב, וטעות תופיע רק כשהאפליקציה רצה._
-- [x] `7a71ba3` **14. `Collected`/`Lines` עם `NSLock`**: להעביר ל-`Mutex`/`OSAllocatedUnfairLock`.
-- [ ] **15. `main.async` + `assumeIsolated` בערך 20 פעם**: helper בשם `onMain`.
-  _דולג: refactor מכני בלי תיקון. ההעדפה כרגע היא לתיקוני נכונות, ושינוי בכ-20 מקומות מגדיל את ה-diff של 0.8.1 בלי תועלת למשתמש._
-- [x] `8d075e2` **16. `Debug.swift:25-28`**: משתנה שנלכד ב-closure `@Sendable`. להשתמש ב-`Once`.
+- [ ] **13. `AppWatcher` is marked `@unchecked Sendable`** (`WindowTracker.swift:34`). Make it an actor with a `DispatchSerialQueue` executor.
+  _Skipped: a refactor that fixes no behaviour. Every `queue.async` call becomes an `await`, and the AX callback (C, on the main run loop) needs a bridge. There are design decisions here, and a mistake would show only while the app is running._
+- [x] `7a71ba3` **14. `Collected`/`Lines` with `NSLock`**: move to `Mutex`/`OSAllocatedUnfairLock`.
+- [ ] **15. `main.async` + `assumeIsolated` about 20 times**: a helper named `onMain`.
+  _Skipped: a mechanical refactor that fixes nothing. Correctness fixes come first for now, and changing about 20 places makes the 0.8.1 diff bigger with no benefit to the user._
+- [x] `8d075e2` **16. `Debug.swift:25-28`**: a variable captured in a `@Sendable` closure. Use `Once`.
 - [ ] **17. swift-tools 6.0, language mode v6.**
-  _דולג: ב-language mode 6 מתווספות בדיקות בידוד בזמן ריצה (closure מסומן `@MainActor` שנקרא מחוץ ל-main קורס). callbacks של AX, NotificationCenter ו-CGS מגיעים מכמה threads, ו-build לא יכול לבדוק את זה. צריך מעבר עם האפליקציה רצה._
-- [x] `66d1cd5` **18. לתעד למה `AXWindow` בטוח כ-`Sendable`.**
+  _Skipped: language mode 6 adds isolation checks at run time (a closure marked `@MainActor` that is called off main crashes). Callbacks from AX, NotificationCenter and CGS arrive on several threads, and a build can't check that. It needs a pass with the app running._
+- [x] `66d1cd5` **18. Document why `AXWindow` is safe as `Sendable`.**
 
 ## AppKit / AX
 
-- [x] `1de9d58` **19. `@_silgen_name`** (`Private.swift:8-15`) הוא calling convention לא נתמך. להעביר ל-target של C.
-- [x] `638e892` **20. `CFRunLoopAddSource` עם `.defaultMode`** (`WindowTracker.swift:70`): להחליף ב-`.commonModes`.
-- [x] `e5aff8c` **21. `AXWindow.attr`** (`AXWindow.swift:72-76`): לבדוק `CFGetTypeID`.
-- [~] **22. `WindowInfo.init`** (`WindowTracker.swift:13-17`): 7–8 קריאות IPC לכל חלון. להשתמש ב-`AXUIElementCopyMultipleAttributeValues` ולקצר לפי subrole.
-  _חלקי: הקיצור לפי subrole בוצע ב-`7d1cc24`. חלון שאינו standard חוסך 3 קריאות, ו-`fullScreen` עדיין נקרא כי `moveFocused` צריך אותו._
-  _דולג: האיחוד ל-`AXUIElementCopyMultipleAttributeValues`. הפענוח תלוי במה שכל אפליקציה מחזירה (placeholder של `kAXValueAXErrorType` לתכונה חסרה, אפליקציות Java/Electron). פענוח שגוי של המיקום או הגודל מבטל את כל ה-tiling, ו-build + core-checks לא יכולים לבדוק את זה. צריך לבדוק עם האפליקציה רצה מול כמה אפליקציות._
-- [ ] **23. `AXWindow.focus`** (`:69`): לקרוא ל-`activate` רק אם נכשל.
-  _דולג: `activate()` נשאר בכוונה כניסיון שני (ההערה ב-`focus`): מאז macOS 14 אפליקציה שאינה פעילה עלולה לקבל סירוב, וגם `AXFrontmost` לא תמיד מביא את האפליקציה קדימה, אפילו כשהוא מחזיר `.success`. צריך לבדוק עם האפליקציה רצה (מעבר בין מסכים, ⌃⌥Return) לפני שמוותרים עליו._
-- [ ] **24. `Border.show`**: לדלג על order (`Border.swift:50`).
-  _דולג: ה-order בשינוי מסגרת בלבד הוא מה שמחזיר את המסגרת מעל החלון אחרי ⌃⌥Return (zoom מזיז את החלון ומעלה אותו קדימה באותו צעד, וה-id לא משתנה). דילוג עליו ישאיר את המסגרת מתחת לחלון. צריך לבדוק עם האפליקציה רצה, או לעשות order רק כשסדר החלונות השתנה._
+- [x] `1de9d58` **19. `@_silgen_name`** (`Private.swift:8-15`) is an unsupported calling convention. Move to a C target.
+- [x] `638e892` **20. `CFRunLoopAddSource` with `.defaultMode`** (`WindowTracker.swift:70`): replace with `.commonModes`.
+- [x] `e5aff8c` **21. `AXWindow.attr`** (`AXWindow.swift:72-76`): check `CFGetTypeID`.
+- [~] **22. `WindowInfo.init`** (`WindowTracker.swift:13-17`): 7–8 IPC calls per window. Use `AXUIElementCopyMultipleAttributeValues` and cut short by subrole.
+  _Partial: cutting short by subrole was done in `7d1cc24`. A non-standard window saves 3 calls, and `fullScreen` is still read because `moveFocused` needs it._
+  _Skipped: merging into `AXUIElementCopyMultipleAttributeValues`. The decoding depends on what each app returns (a `kAXValueAXErrorType` placeholder for a missing attribute, Java/Electron apps). Decoding the position or size wrongly disables all tiling, and build + core-checks can't check that. It needs checking with the app running, against several apps._
+- [ ] **23. `AXWindow.focus`** (`:69`): call `activate` only on failure.
+  _Skipped: `activate()` stays on purpose as a second try (the comment in `focus`): since macOS 14 an app that isn't active may be refused, and `AXFrontmost` doesn't always bring the app forward either, even when it returns `.success`. It needs checking with the app running (moving between screens, ⌃⌥Return) before giving it up._
+- [ ] **24. `Border.show`**: skip the order (`Border.swift:50`).
+  _Skipped: the order on a frame-only change is what puts the border back above the window after ⌃⌥Return (zoom moves the window and raises it in the same step, and the id doesn't change). Skipping it would leave the border under the window. It needs checking with the app running, or ordering only when the window order has changed._
 
-## ביצועים
+## Performance
 
-- [x] `18e6f28` **25. `placeKey`** (`Manager.swift:185`): IPC של `displaySpaces` לכל חלון. להעביר `spaces` כפרמטר.
-- [x] `01669d0` **26. `updateBorder` בכל אירוע** (`defer`, `:97`): לשמור את `showingKeys` במטמון.
-- [x] `7f0c95f` **27. `reconcile`**: 2 קריאות IPC לכל חלון (`:317-318`). לאחד ל-batch.
-  _בדיקת הקיום אוחדה לקריאה אחת (`Private.existingWindows`). את ה-Spaces של כל חלון אי אפשר לאחד: `CGSCopySpacesForWindows` עם כמה חלונות מחזירה את האיחוד שלהם. לכן הם נקראים רק לחלונות שעדיין קיימים: N+1 קריאות במקום 2N._
-- [x] `802843a` **28. `dragTick` ב-30Hz** קורא ל-IPC של `currentKey` (`DragController.swift:75`). לקבע ב-`DragState`.
-- [x] `d35d562` **29. תור snapshots מצטבר** (`WindowTracker.swift:234`): דגל `snapshotPending`.
+- [x] `18e6f28` **25. `placeKey`** (`Manager.swift:185`): a `displaySpaces` IPC call per window. Pass `spaces` as a parameter.
+- [x] `01669d0` **26. `updateBorder` on every event** (`defer`, `:97`): cache `showingKeys`.
+- [x] `7f0c95f` **27. `reconcile`**: 2 IPC calls per window (`:317-318`). Merge into a batch.
+  _The existence check was merged into one call (`Private.existingWindows`). Each window's Spaces can't be merged: `CGSCopySpacesForWindows` with several windows returns the union of theirs. So they are read only for windows that still exist: N+1 calls instead of 2N._
+- [x] `802843a` **28. `dragTick` at 30Hz** makes the IPC call of `currentKey` (`DragController.swift:75`). Fix it in `DragState`.
+- [x] `d35d562` **29. The snapshots queue piles up** (`WindowTracker.swift:234`): a `snapshotPending` flag.
 
-## בדיקות
+## Checks
 
-- [~] `824ccad` **30.** מכונת המצבים של `Manager` לא נבדקת. חסרים:
-  - אינווריאנט `windows == keyOf == איחוד העצים`;
-  - בדיקות ל-insert כשאין מקום, ל-`apply(.fill)` ול-resize;
-  - fuzz עם seed ל-`LayoutTree`;
-  - seam ל-AX/CGS.
+- [~] `824ccad` **30.** The `Manager` state machine isn't checked. Missing:
+  - the invariant `windows == keyOf == the union of the trees`;
+  - checks for insert when there's no room, for `apply(.fill)` and for resize;
+  - a seeded fuzz for `LayoutTree`;
+  - a seam for AX/CGS.
 
-  _חלקי: האינווריאנט נבדק ב-`assertInvariants` (DEBUG, `3b5db94`), ו-insert כשאין מקום ו-`apply(.fill)` ב-`noRoomChecks`. נוסף `layoutTreeFuzzChecks`: 40 seeds × 200 צעדים של insert/remove/swap/resize/makeRoom/flip/even splits, על מסכים גדולים וקטנים מדי. אחרי כל צעד נבדק שהעץ מחזיק בדיוק את החלונות הנכונים, וש-tiles לא יוצאים מהשטח ולא חופפים._
-  _דולג: הוצאת `TilingState` מ-`Manager` ל-`KosmonavtCore` ו-seam ל-AX/CGS. זה refactor של כל מכונת המצבים, ויש בו החלטות עיצוב (מה עובר ל-core, איך נראה ה-seam). שינוי שגוי בו יופיע רק כשהאפליקציה רצה. צריך החלטה ובדיקה ידנית._
+  _Partial: the invariant is checked in `assertInvariants` (DEBUG, `3b5db94`), and insert without room and `apply(.fill)` in `noRoomChecks`. Added `layoutTreeFuzzChecks`: 40 seeds × 200 steps of insert/remove/swap/resize/makeRoom/flip/even splits, on big screens and on screens that are too small. After each step it checks that the tree holds exactly the right windows, and that tiles don't leave the area or overlap._
+  _Skipped: moving `TilingState` out of `Manager` to `KosmonavtCore`, and a seam for AX/CGS. That is a refactor of the whole state machine, with design decisions in it (what moves to core, what the seam looks like). A wrong change there would show only while the app is running. It needs a decision and a manual check._
 
-## סקירה שנייה (2026-12-24, שוחרר ב-0.8.2)
+## Second review (2026-12-24, released in 0.8.2)
 
-- [x] `8aa8505` **31. השהיה, מעבר ל-Free, מחיקת עץ ותחילת גרירה לא ביטלו retile שבתור.** נוסף `cancelRetiles`. בתחילת גרירה, רק retile שלא הסתיים (`appsLeft`) רץ שוב אחרי השחרור.
-- [x] `8aa8505` **32. שחרור על חלון שנסגר רגע קודם השאיר מזהה מת בעץ.** `apply` וההחלפה בין מסכים מחזירות false כשחלון היעד כבר לא בעץ. בדיקות ב-`dropZoneChecks` (לא להחלפה בין מסכים).
-- [x] `8aa8505` **33. `config.toml` לא קריא איבד את מצב Free.** `state.toml` מוחל גם ביציאות המוקדמות של `ConfigFile.load()`.
+- [x] `8aa8505` **31. Pausing, switching to Free, deleting a tree and starting a drag didn't cancel a queued retile.** Added `cancelRetiles`. When a drag starts, only a retile that hasn't finished (`appsLeft`) runs again after the release.
+- [x] `8aa8505` **32. A release onto a window that had closed just before left a dead ID in the tree.** `apply` and the swap between screens return false when the target window is no longer in the tree. Checks in `dropZoneChecks` (not for the swap between screens).
+- [x] `8aa8505` **33. An unreadable `config.toml` lost the Free state.** `state.toml` is applied on the early exits of `ConfigFile.load()` too.
 
-נשאר לבדוק ידנית עם האפליקציה רצה:
-- [ ] השהיה מיד אחרי פתיחת חלון: החלונות נעצרים (חלון אחד שכבר בתנועה עוד עשוי לזוז).
-- [ ] גרירה בזמן שחלונות מסתדרים: הם נעצרים, ומסתדרים אחרי השחרור.
-- [ ] `config.toml` שאינו UTF-8 והפעלה מחדש: מסך Free נשאר Free (לגבות את הקובץ קודם).
+Left to check by hand with the app running:
+- [ ] Pausing right after a window opens: the windows stop (one window already in motion may still move).
+- [ ] Dragging while windows are being arranged: they stop, and arrange themselves after the release.
+- [ ] A `config.toml` that isn't UTF-8, then a restart: a Free screen stays Free (back up the file first).
 
-## סבבי תיקון 1 ו-2 (2026-12-24, ב-commit אחד, ל-0.8.3)
+## Fix rounds 1 and 2 (2026-12-24, in one commit, for 0.8.3)
 
-- [x] `72b50d4` **34. רישום התראות AX שנכשל לא נוסה שוב.** `watch` ו-`tryStart` בודקות את תוצאת הרישום. ראו גם פריט 42.
-- [x] `72b50d4` **35. פיצול tile צר השאיר את כל ה-Space בלי מסגרות.** `insert` ו-`insertAtScreenEdge` מסרבות כשהתוצאה קטנה מ-40 נק', כולל ה-gap.
-- [x] `72b50d4` **36. שינוי גודל משני צדדים באותו ציר** הזיז מחיצה אחת לפי מידות ישנות. עכשיו מהמחיצה החיצונית פנימה.
-- [x] `72b50d4` **37. תיקונים קטנים:** watcher שנעצר לא מדווח פוקוס; קריאת `existingWindows` שנכשלה לא נחשבת "כל החלונות נסגרו"; החלפה בין מסכים לא תלויה במקום לפיצול; אפליקציה שהפכה לרגילה אחרי ההפעלה מנוהלת; hardened runtime ב-`build.sh`.
+- [x] `72b50d4` **34. A failed AX notification registration wasn't tried again.** `watch` and `tryStart` check the registration's result. See item 42 too.
+- [x] `72b50d4` **35. Splitting a narrow tile left the whole Space without frames.** `insert` and `insertAtScreenEdge` refuse when the result is smaller than 40 pt, including the gap.
+- [x] `72b50d4` **36. Resizing from two sides on the same axis** moved one divider by old measurements. Now from the outer divider inwards.
+- [x] `72b50d4` **37. Small fixes:** a stopped watcher doesn't report focus; a failed `existingWindows` call doesn't count as "all the windows closed"; a swap between screens doesn't depend on room to split; an app that became a regular app after its launch is managed; hardened runtime in `build.sh`.
 
-## סבב 3 (2026-12-24, ל-0.8.3)
+## Round 3 (2026-12-24, for 0.8.3)
 
-- [x] `4222602` **38. טאבים של macOS: חלון של טאב מוסתר השאיר tile ריק.**
-  אומת עם Finder: הטאב המוסתר לא על המסך, בלי Space, והאפליקציה לא מונה אותו (`HiddenTab`). קליק על טאב שולח `AXMainWindowChanged` ולא אירוע פוקוס.
-  תוקן: חצי שנייה אחרי פוקוס או חלון חדש, הטאב הגלוי מקבל את ה-tile של המוסתר (`settleTabs`, `takeTile`). `tabChecks`.
-  נבדק עם Finder (2026-12-24): ⌘T, שמאל, ימין, ⌘N, שמאל, ימין. כל מעבר נרשם `takes the tile`, בלי אזור ריק. ראו גם פריט 45.
-- [x] `42756c2` **39. זריקה מהירה של חלון השאירה אותו מחוץ ל-tile.**
-  הסיבה: בזריקה קצרה (עד 100 מ"ש בבדיקה) macOS שולח את אירוע ההזזה 10–20 מ"ש אחרי השחרור, והכפתור כבר למעלה.
-  תוקן: `MousePress` (ב-Core) זוכר את הלחיצה האחרונה, ממוניטור שרק מאזין. כפתור ששוחרר עד 0.5 שנ' לפני האירוע נחשב גרירה רק אם הלחיצה הייתה על אותו חלון והסמן זז לפחות 10 נק'. `mousePressChecks`.
-  נבדק עם Finder (2026-12-24): 10 זריקות של 12–60 מ"ש ו-12 של 60–450 מ"ש חזרו כולן ל-tile. זום ב-⌥ + הכפתור הירוק, וחלון שזז לבד אחרי קליק, לא נחשבו גרירה.
-  נבדק שוב בלי שורות הלוג (`f4555c9`): 10 זריקות מהירות ו-6 שמחקות יד (90–240 מ"ש, מאיצות, שחרור בתנועה).
-  מגבלה: גרירה בתוך החלון (למשל סימון טקסט) וחלון שזז לבד תוך 0.5 שנ' מהשחרור ייחשבו זריקה, והחלון יחזור ל-tile.
-- [x] `55a4bf3` **40. `resize`, `makeRoom`, `flipSplit` ו-`resetRatios` (⌃⌥=) השאירו tile קטן מ-40 נק'.** מסרבות ומשאירות את העץ כמו שהיה. `sliverChecks` ו-fuzz.
-- [x] `55a4bf3` **41. חלון חדש צף כשה-tile שבפוקוס צר, גם כשיש מקום ב-tile הגדול.** `insert` בלי צד מבוקש מנסה גם את הגדול. `largestTileFallbackChecks`.
-- [x] `55a4bf3` **42. רגרסיה מ-34:** חלון שרק חלק מההתראות שלו נרשמו לא נמצא ב-`known`, ואירוע הסגירה שלו נזרק. עכשיו הוא ב-`known` מרגע שהתראת הסגירה נרשמה. לא נבדק עם האפליקציה רצה.
-- [x] `55a4bf3` **43. התצוגה המקדימה של החלפה בין מסכים הראתה חצי tile,** והשחרור נתן tile שלם. בדיקה ב-`dropZoneChecks`.
-- [x] `2ef1616` **44. `Core.swift` הכיל רק הערה.** נמחק.
-- [ ] **45. מגבלה ידועה: ⌘-קליק על טאב בחלון שברקע.** (אומת עם Finder, 2026-12-24)
-  הטאב מתחלף בלי שום אירוע, ולכן אין `takes the tile` והעץ מחזיק את הטאב המוסתר עד החלפת הפוקוס הבאה באפליקציה. בבדיקה החלון הגלוי נשאר במקום הנכון, כי טאבים של אותו חלון חולקים מסגרת.
+- [x] `4222602` **38. macOS tabs: a hidden tab's window left an empty tile.**
+  Confirmed with Finder: the hidden tab is off screen, on no Space, and the app doesn't list it (`HiddenTab`). Clicking a tab sends `AXMainWindowChanged`, not a focus event.
+  Fixed: half a second after a focus change or a new window, the visible tab gets the hidden one's tile (`settleTabs`, `takeTile`). `tabChecks`.
+  Tested with Finder (2026-12-24): ⌘T, left, right, ⌘N, left, right. Every switch was logged `takes the tile`, with no empty area. See item 45 too.
+- [x] `42756c2` **39. A quick throw of a window left it outside its tile.**
+  The cause: in a short throw (up to 100 ms in the test) macOS sends the move event 10–20 ms after the release, and the button is already up.
+  Fixed: `MousePress` (in Core) remembers the latest press, from a listen-only monitor. A button released up to 0.5 s before the event counts as a drag only if the press was on that window and the pointer moved at least 10 pt. `mousePressChecks`.
+  Tested with Finder (2026-12-24): 10 throws of 12–60 ms and 12 of 60–450 ms all went back to the tile. Zoom with ⌥ + the green button, and a window that moved by itself after a click, didn't count as drags.
+  Tested again without the log lines (`f4555c9`): 10 quick throws and 6 that imitate a hand (90–240 ms, accelerating, released in motion).
+  Limit: a drag inside the window (selecting text, for example) and a window that moves by itself within 0.5 s of the release count as a throw, and the window goes back to its tile.
+- [x] `55a4bf3` **40. `resize`, `makeRoom`, `flipSplit` and `resetRatios` (⌃⌥=) left a tile smaller than 40 pt.** They refuse and leave the tree as it was. `sliverChecks` and fuzz.
+- [x] `55a4bf3` **41. A new window floated when the focused tile was narrow, even with room in the largest tile.** `insert` without a requested side tries the largest one too. `largestTileFallbackChecks`.
+- [x] `55a4bf3` **42. A regression from 34:** a window with only some of its notifications registered wasn't in `known`, and its close event was thrown away. Now it's in `known` from the moment the close notification is registered. Not tested with the app running.
+- [x] `55a4bf3` **43. The preview of a swap between screens showed half a tile,** and the release gave a whole one. A check in `dropZoneChecks`.
+- [x] `2ef1616` **44. `Core.swift` held only a comment.** Deleted.
+- [ ] **45. Known limit: ⌘-clicking a tab in a background window.** (Confirmed with Finder, 2026-12-24)
+  The tab switches without any event, so there is no `takes the tile`, and the tree holds the hidden tab until the app's next focus change. In the test the visible window stayed in the right place, because tabs of the same window share a frame.
 
-## אחרי 0.8.3 (2026-12-25, ל-0.8.4)
+## After 0.8.3 (2026-12-25, for 0.8.4)
 
-- [x] `80a9257` **46. גרירת חלון למסך אחר נחשבה שינוי גודל, והחלון חזר למסך הקודם.**
-  הסיבה: גודל החלון השתנה בזמן הגרירה (כנראה macOS מתאים אותו למסך נמוך יותר), וכל שינוי גודל הפך את הגרירה ל-resize.
-  תוקן: שינוי גודל נחשב resize רק אם בכל ציר קצה אחד (או האמצע, עם ⌥) נשאר במקום (`Geometry.isResize`). `resizeOrMoveChecks`.
-  - [ ] לבדוק ידנית עם שני מסכים: גרירה של חלון גבוה למסך נמוך יותר, ושינוי גודל מהקצה השמאלי ומהפינה השמאלית העליונה.
+- [x] `80a9257` **46. Dragging a window to another screen counted as a resize, and the window went back to its old screen.**
+  The cause: the window's size changed during the drag (macOS probably fits it to a lower screen), and any size change turned the drag into a resize.
+  Fixed: a size change counts as a resize only if one edge (or the middle, with ⌥) stays put on each axis (`Geometry.isResize`). `resizeOrMoveChecks`.
+  - [ ] To check by hand with two screens: dragging a tall window to a lower screen, and resizing from the left edge and from the top-left corner.
 
 ---
 
-**הערה (2026-12-20):** פריט 1 נבנה, עבר את `core-checks` ונכנס ב-`5a587e5`.
-בסשן ההמשך היו זמינים רק `swift build`, `swift run core-checks` ו-git. את `scripts/b.sh` (בדיקת אפס אזהרות) לא היה אפשר להריץ, ולכן צריך להריץ אותו ידנית על כל ה-commits מכאן והלאה.
+**Note (2026-12-20):** item 1 was built, passed `core-checks` and went in as `5a587e5`.
+In the follow-up session only `swift build`, `swift run core-checks` and git were available. `scripts/b.sh` (the zero-warnings check) couldn't be run, so it has to be run by hand on every commit from here on.
 
-**הערה (2026-12-20, סשן שלישי):** פריטים 3, 5–12, 14, 16, 18–21 ו-25–29 תוקנו, ופריטים 22 ו-30 תוקנו בחלקם. כל תיקון נבנה (debug, ופריט 19 גם release) ועבר `core-checks`. בפלט ה-build לא היו אזהרות מלבד `ld: search path ... not found` של סביבת ה-Command Line Tools. כל התיקונים לא נבדקו עם האפליקציה רצה. לפני שחרור כדאי לנסות ידנית: Space switch, גרירה בין מסכים (כולל swap), יציאה ממסך מלא עם ⌃⌥←/→, סגירת אפליקציה, ואת ה-build של x86_64 ב-`build.sh` (פריט 19 הוסיף target של C).
+**Note (2026-12-20, third session):** items 3, 5–12, 14, 16, 18–21 and 25–29 were fixed, and items 22 and 30 were partly fixed. Every fix was built (debug, and item 19 in release too) and passed `core-checks`. The build output had no warnings except `ld: search path ... not found` from the Command Line Tools environment. None of the fixes were tested with the app running. Before a release it's worth trying by hand: a Space switch, dragging between screens (including a swap), leaving full screen with ⌃⌥←/→, closing an app, and the x86_64 build in `build.sh` (item 19 added a C target).
