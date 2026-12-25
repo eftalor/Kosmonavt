@@ -6,6 +6,8 @@ import KosmonavtCore
 struct DragState {
     let id: CGWindowID
     let source: SpaceKey
+    /// Its frame when the drag began: tells a resize from a move to a screen where macOS changes its size.
+    let start: CGRect
     var resizing: Bool
     var cancelled = false
     var target: (key: SpaceKey, area: CGRect, drop: DropTarget)?
@@ -25,7 +27,9 @@ extension Manager {
     func windowChanged(_ id: CGWindowID, resized: Bool, heldAt: Date?) {
         guard running, let source = keyOf[id] else { return }
         if var d = drag {
-            if d.id == id, resized, !d.resizing { d.resizing = true; d.target = nil; drag = d; overlay.hide() }
+            if d.id == id, resized, !d.resizing, let now = Private.bounds(of: id), Geometry.isResize(from: d.start, to: now) {
+                d.resizing = true; d.target = nil; drag = d; overlay.hide()
+            }
             return
         }
         let thrownAt = heldAt == nil ? press?.thrown(id, now: Date()) : nil
@@ -37,7 +41,7 @@ extension Manager {
         let p = Self.pointerAX()
         guard let bounds = Private.bounds(of: id), thrownAt != nil || bounds.insetBy(dx: -8, dy: -8).contains(p) else { return }
         let spaces = Private.displaySpaces()
-        drag = DragState(id: id, source: source, resizing: resized, screens: Screens.current(),
+        drag = DragState(id: id, source: source, start: bounds, resizing: resized, screens: Screens.current(),
                          active: spaces.active, fullScreen: spaces.fullScreen, wasZoomed: zoomed[source] == id)
         zoomed[source] = nil
         // Retiles still under way stop now, and run again when the drag ends.

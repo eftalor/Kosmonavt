@@ -9,6 +9,14 @@ public enum Geometry {
         return CGRect(x: x, y: y, width: r.width, height: r.height)
     }
 
+    /// Whether a window dragged from `start` to `now` is being resized by the user: along each axis an edge stays put
+    /// (or the middle, with ⌥). macOS also shrinks a window moved to a smaller screen, but then everything moves.
+    public static func isResize(from start: CGRect, to now: CGRect) -> Bool {
+        func holds(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) <= 1 }
+        return (holds(start.minX, now.minX) || holds(start.maxX, now.maxX) || holds(start.midX, now.midX))
+            && (holds(start.minY, now.minY) || holds(start.maxY, now.maxY) || holds(start.midY, now.midY))
+    }
+
     /// `size` in the middle of `area`, made smaller if need be to stay `margin` away from its edges.
     public static func centred(_ size: CGSize, in area: CGRect, margin: CGFloat) -> CGRect {
         let w = min(size.width, area.width - 2 * margin), h = min(size.height, area.height - 2 * margin)

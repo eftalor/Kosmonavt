@@ -21,5 +21,6 @@ func runAllChecks() {
     makeRoomChecks()
     tabChecks()
     mousePressChecks()
+    resizeOrMoveChecks()
     layoutTreeFuzzChecks()
 }
