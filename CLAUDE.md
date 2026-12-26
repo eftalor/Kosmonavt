@@ -26,7 +26,7 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
 - `KosmonavtCore` (pure, checked by `core-checks`): `LayoutTree` (split tree per Space: insert, remove, swap,
   resize, even splits, flip a split (⌃⌥R), frames with gaps, a zoomed window's frame, make room for a window bigger than its tile; areas too small for their tiles give no frames),
   `ScreenOrder` (screens left to right, by direction), `Action` (15 hot-key actions, their default keys, titles and ⌃⌥ symbols for the cheat sheet),
-  `Geometry`, `HiddenTab` (is a window behind a macOS tab), `MousePress` (was a window that moved after the release just
+  `Geometry` (also `isResize`: is a dragged window being resized, or moved), `HiddenTab` (is a window behind a macOS tab), `MousePress` (was a window that moved after the release just
   thrown), `DropZones` (where a dragged window lands), `FilePanel` (an Open/Save panel by its
   Accessibility identifier), `Config` + `TOMLLite` (the settings file; shortcut strings; key collisions; border style).
 - App: `Manager` (trees per `SpaceKey` = display UUID + Space ID, adoption, floating rules, reconcile after Space
@@ -101,6 +101,10 @@ Progress and every decision made while building (gitignored): `.superpowers/sdd/
   the tile`). ⌘-clicking a tab in a background window sends nothing (BUGS.md 45).
 - **A quick throw's move event comes 10–20 ms after the release** (throws of about 100 ms or less), so the button is
   already up: `MousePress.thrown` decides. Such a window always goes back to its own tile.
+- **A window's size can change while it's dragged to another screen** (a mail window ended 1049 pt high, its
+  neighbour's tile 1067; probably macOS fitting it to the lower screen). Until 0.8.4 any size change made the drag a resize, and the drop was lost
+  (log: `drag N begins`, then `resize N`, no `drop`). `Geometry.isResize` wants an edge, or the middle with ⌥, to stay
+  put on each axis.
 - New windows have an empty Space list for a moment, and their focus event arrives before they are known.
 - **Main-thread cost per window event:** `Screens.current()` is cached (cleared on a screen-parameters change, an
   unlock, and when a screen change settles); read Spaces once per pass (`showingKeys()`, `Private.displaySpaces()`),
